@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Sketch 走查",
+  "description": "从 Sketch 或图片对比当前网页，原位查看样式、文案与视觉差异，导出离线报告。",
+  "version": "1.0.0",
+  "minimum_chrome_version": "120",
+  "action": {
+    "default_title": "打开 Sketch 走查"
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "file:///var/folders/*",
+    "file:///private/var/folders/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+Y"
+      },
+      "description": "打开走查侧栏"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}
