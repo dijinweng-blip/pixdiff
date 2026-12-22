@@ -1,3 +1,5 @@
+import { verified } from "./core/visual";
+import { noticeLines, reviewHint } from "./core/coverage";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -331,7 +333,8 @@ function App() {
       V(false);
       if (ai && record && record.url !== tab.url)
         throw Error("当前网页已改变，请先在该页重新走查，再确认发送图片。");
-      const actual = ai && record ? record.actual : await capture(tab, design, B);
+      const actual =
+        ai && record ? record.actual : await capture(tab, design, B);
       B(ai ? "正在复核 · 不自动重试" : "本地精确比对");
       const result = await examine(
         design,
@@ -455,8 +458,8 @@ function App() {
       </section>
       <section className="results">
         <div className="row">
-          <strong>走查结果</strong>
-          {done && <em>{done.issues.length}</em>}
+          <strong>{done ? "已核实差异" : "走查结果"}</strong>
+          {done && <em>{done.issues.filter(verified).length}</em>}
           <span />
           {done && (
             <button
@@ -504,10 +507,29 @@ function App() {
               ))}
             </nav>
             <div className="issues" key={filter}>
+              {!!done.coverage?.notices?.length && (
+                <details className="confidence">
+                  <summary>
+                    已跳过{" "}
+                    {
+                      done.coverage.notices.filter(
+                        (n) => n.confidence === "skipped_zone",
+                      ).length
+                    }{" "}
+                    个分区 · 未核对提示
+                  </summary>
+                  {noticeLines(done.coverage).map((line, i) => (
+                    <small key={i}>{line}</small>
+                  ))}
+                  <small>{reviewHint}</small>
+                </details>
+              )}
               {!shown.length && (
                 <div className="blank">
                   <Check />
-                  当前范围暂无差异
+                  {done.coverage?.notices?.length
+                    ? "仅显示可靠配对，请查看未核对提示"
+                    : "当前范围暂无差异"}
                 </div>
               )}
               {shown.map(({ f, mark, rows }, i) => (
@@ -529,7 +551,10 @@ function App() {
                 >
                   <em data-level={f.priority}>{f.priority}</em>
                   <span>
-                    <b>{f.title}</b>
+                    <b>
+                      {verified(f) || f.state ? "" : "待确认 · "}
+                      {f.title}
+                    </b>
                     {rows.length ? (
                       rows
                         .slice(0, selected === i ? undefined : 1)

@@ -44,6 +44,8 @@ export function describe(d: Capture, a: Capture, f: Finding) {
     lineHeight: ["行高小", "行高大"],
     letterSpacing: ["字距小", "字距大"],
     radius: ["圆角小", "圆角大"],
+    insetLeft: ["左内边距小", "左内边距大"],
+    insetRight: ["右内边距小", "右内边距大"],
   };
   const [change, ...extra] = f.details.map((i) => {
     const diff = Number(i.actual) - Number(i.expected);

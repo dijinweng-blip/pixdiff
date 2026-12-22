@@ -5,6 +5,7 @@ export type Coverage = {
   text: number;
   visuals: number;
   warning?: string;
+  notices?: import("./layout").Notice[];
 };
 export function coverageLabel(
   pages: {
@@ -40,4 +41,17 @@ export function coverageLabel(
     ...notes,
     ...hints,
   ].join(" · ");
+}
+
+export const reviewHint = "可用洋葱皮叠图目视检查，或使用 AI 深度复核。";
+export function noticeLines(coverage?: Coverage) {
+  return (coverage?.notices ?? []).map(
+    (n) =>
+      (n.confidence === "skipped_zone" ? "已跳过" : "未核对") +
+      " · " +
+      n.zone +
+      " · " +
+      n.reason +
+      (n.confidence === "low_confidence" ? "（" + n.count + " 项）" : ""),
+  );
 }

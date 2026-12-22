@@ -108,6 +108,22 @@ function measure() {
     if (keys.has(el.parentElement)) item.parent = keys.get(el.parentElement);
     if (css.borderRadius.endsWith("px") && !css.borderRadius.includes(" "))
       item.radius = parseFloat(css.borderRadius);
+    if (
+      css.borderWidth.endsWith("px") &&
+      !css.borderWidth.includes(" ") &&
+      css.borderStyle === "solid"
+    ) {
+      item.borderWidth = parseFloat(css.borderWidth);
+      item.borderColor = color(css.borderColor);
+    } else if (css.borderStyle === "none") item.borderWidth = 0;
+    if (el.matches("button,[role=button]")) {
+      item.role = "按钮";
+      item.insetLeft = parseFloat(css.paddingLeft);
+      item.insetRight = parseFloat(css.paddingRight);
+      item.align = { center: "居中", left: "左对齐", right: "右对齐" }[
+        css.textAlign
+      ];
+    }
     if (css.backgroundImage === "none")
       item.background = color(css.backgroundColor);
     if (
@@ -231,6 +247,11 @@ function snapshotBoxes(before, after) {
     "textOmitted",
     "kind",
     "radius",
+    "insetLeft",
+    "insetRight",
+    "align",
+    "borderWidth",
+    "borderColor",
     "color",
     "background",
   ];

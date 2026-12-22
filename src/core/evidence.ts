@@ -1,3 +1,11 @@
+import { layoutPlan, type Decision, type Notice } from "./layout";
+import {
+  paintIndex,
+  labelIn,
+  withInsets,
+  isControl,
+  differentScript,
+} from "./paint";
 import { reflowed, textPairs } from "./text-pairs";
 import { alignment, longPair, desktopEdges } from "./alignment";
 import { validateTiles, imageData, type Tile } from "./tiles";
@@ -15,6 +23,11 @@ export const properties = [
   "radius",
   "color",
   "background",
+  "borderWidth",
+  "borderColor",
+  "insetLeft",
+  "insetRight",
+  "align",
 ] as const;
 type Property = (typeof properties)[number];
 export type Box = Record<"x" | "y" | "width" | "height", number> &
@@ -120,6 +133,8 @@ export function parseCapture(input: unknown): Capture {
       clean.textOmitted = true;
     else if (typeof b.text === "string" && b.text.trim())
       clean.text = b.text.replace(/\s+/gu, " ").trim();
+    if (["左对齐", "居中", "右对齐"].includes(String(b.align)))
+      clean.align = b.align;
     if (b.carousel === true) clean.carousel = true;
     if (
       typeof b.role === "string" &&
@@ -137,6 +152,9 @@ export function parseCapture(input: unknown): Capture {
       "lineHeight",
       "letterSpacing",
       "radius",
+      "borderWidth",
+      "insetLeft",
+      "insetRight",
     ] as const)
       if (numeric(b[p])) clean[p] = b[p] / scale;
     // Sketch's fully rounded corner sentinel can be Float.MAX_VALUE.
@@ -151,7 +169,7 @@ export function parseCapture(input: unknown): Capture {
         clean.height / 2,
       );
     }
-    for (const p of ["color", "background"] as const) {
+    for (const p of ["color", "background", "borderColor"] as const) {
       const value = b[p];
       if (typeof value === "string" && /^#[\da-f]{6}(ff)?$/i.test(value))
         clean[p] = value.slice(0, 7).toLowerCase();
@@ -262,6 +280,7 @@ function geometry(
       h: b.height,
     };
   };
+  const hasPaint = (b: Box) => !!b.background || !!b.borderWidth;
   const candidates = available
     .map((box) => ({ box, ...norm(box, a) }))
     .sort((l, r) => l.x - r.x);
@@ -324,7 +343,20 @@ function geometry(
         (r.y - q.y + (r.h - q.h) / 2) / q.h,
       );
       if (iou < 0.5 || distance > 0.35) continue;
-      const rank = iou / (1 + distance);
+      // Prefer a painted descendant to an equal transparent wrapper, but
+      // never break a tie between unrelated identical-looking elements.
+      const wrapper = r.box.parent && measured.get(r.box.parent);
+      const nested =
+        wrapper &&
+        !hasPaint(wrapper) &&
+        !wrapper.ignored &&
+        Math.abs(wrapper.x - r.box.x) < 2 &&
+        Math.abs(wrapper.y - r.box.y) < 2 &&
+        Math.abs(wrapper.width - r.box.width) < 3 &&
+        Math.abs(wrapper.height - r.box.height) < 3;
+      const rank =
+        iou / (1 + distance) +
+        (nested && hasPaint(box) && hasPaint(r.box) ? 0.1 : 0);
       if (rank > score) {
         runner = score;
         score = rank;
@@ -403,13 +435,14 @@ export function equivalent(
 ) {
   if (typeof a === "number" && typeof b === "number") {
     const diff = Math.abs(a - b);
-    if (["x", "y", "width", "height"].includes(key)) return diff < 1.5;
+    if (["x", "y", "width", "height", "insetLeft", "insetRight"].includes(key))
+      return diff < 1.5;
     return (
       diff <= (key === "fontSize" || key === "letterSpacing" ? 0.2000001 : 0.5)
     );
   }
   if (
-    (key === "color" || key === "background") &&
+    (key === "color" || key === "background" || key === "borderColor") &&
     typeof a === "string" &&
     typeof b === "string" &&
     [a, b].every((v) => /^#[a-f0-9]{6}$/i.test(v))
@@ -428,6 +461,8 @@ export function inspect(
   actual: Capture,
   skip: string[] = [],
   matched?: Map<string, Box>,
+  decisions = new Map<string, Decision>(),
+  notes: Notice[] = [],
 ): Pair {
   const issues: Issue[] = [];
   const frozen = new Set(skip);
@@ -444,23 +479,81 @@ export function inspect(
           boxes: c.boxes.filter((b) => b.y < overlap && b.y + b.height > 0),
         }
       : c;
-  const prepared = textPairs(visible(design), visible(actual), frozen);
+  const left = visible(design),
+    right = visible(actual);
+  const plan = layoutPlan(left, right);
+  const prepared = plan
+    ? { design: left, matches: new Map<string, Box>() }
+    : textPairs(left, right, frozen);
   design = prepared.design;
   const master = index(design),
-    measured = index(visible(actual));
+    measured = index(right);
   const reserved = new Set([...prepared.matches.values()].map((b) => b.key));
-  const matches = correspond(
-    new Map([...master].filter(([key]) => !prepared.matches.has(key))),
-    new Map([...measured].filter(([key]) => !reserved.has(key))),
-    design,
-    actual,
-    frozen,
-  );
+  const matches = plan
+    ? new Map<string, Box>()
+    : correspond(
+        new Map([...master].filter(([key]) => !prepared.matches.has(key))),
+        new Map([...measured].filter(([key]) => !reserved.has(key))),
+        design,
+        actual,
+        frozen,
+      );
+  if (plan) {
+    notes.push(...plan.notes);
+    for (const [key, decision] of plan.decisions) {
+      decisions.set(key, decision);
+      if (
+        decision.confidence === "verified" &&
+        decision.target &&
+        measured.get(decision.target.key)
+      )
+        matches.set(key, decision.target);
+    }
+  }
   for (const [key, b] of prepared.matches) matches.set(key, b);
+  const resolve = paintIndex(right);
+  let rejected = 0;
   const reflow = reflowed(design.boxes, matches);
   const note = viewportNote(design, actual);
   for (const [key, box] of master) {
-    const match = matches.get(key);
+    let match = matches.get(key);
+    const decision = decisions.get(key);
+    // Geometry alone cannot establish the identity of unrelated text.
+    if (
+      box &&
+      match &&
+      !plan &&
+      !design.tiles &&
+      !actual.tiles &&
+      box.key !== match.key &&
+      box.text &&
+      match.text &&
+      box.text !== match.text &&
+      !prepared.matches.has(key) &&
+      !reflow.has(key) &&
+      !isControl(box) &&
+      !isControl(match) &&
+      !box.carousel &&
+      !match.carousel &&
+      ![...box.text].some((c) => c.trim() && match!.text!.includes(c))
+    ) {
+      match = undefined;
+      rejected++;
+    }
+    const accepted =
+      !!box &&
+      !!match &&
+      !box.ignored &&
+      !match.ignored &&
+      !frozen.has(key) &&
+      !frozen.has(match.key);
+    if (!decision || (decision.confidence === "verified" && !accepted))
+      decisions.set(key, {
+        zone: decision?.zone ?? "页面",
+        confidence: accepted ? "verified" : "low_confidence",
+        target: accepted ? match : undefined,
+      });
+
     const source = match ?? box;
     const x = source?.x ?? 0,
       y = source?.y ?? 0;
@@ -488,6 +581,19 @@ export function inspect(
       continue;
     }
     matched?.set(key, match);
+    const slot = decision?.slot;
+    let expected = box,
+      observed = resolve(match);
+    const screen = !design.tiles && !actual.tiles;
+    const l = screen && labelIn(box, design.boxes),
+      r = screen && labelIn(match, actual.boxes);
+    if (l && r) {
+      expected = withInsets(box, l);
+      observed = withInsets(observed, r);
+    }
+    const flexible =
+      decision?.fluid || (l && r) || isControl(box) || isControl(match);
+
     for (const p of properties) {
       if (
         note &&
@@ -503,9 +609,34 @@ export function inspect(
               match.y + match.height > overlap)))
       )
         continue;
-      const a = box[p],
-        b = match[p];
+      if (
+        slot &&
+        ![
+          "fontSize",
+          "fontWeight",
+          "lineHeight",
+          "letterSpacing",
+          "color",
+        ].includes(p)
+      )
+        continue;
+      if (
+        flexible &&
+        (p === "width" ||
+          p === "x" ||
+          p === "y" ||
+          (p === "text" &&
+            box.text &&
+            match.text &&
+            differentScript(box.text, match.text)))
+      )
+        continue;
+      const a = expected[p],
+        b = observed[p];
       if (a === undefined) continue;
+      // Adjacent reflowed spans have already been checked as joined copy.
+      if (p === "text" && box.text && match.text)
+        decisions.get(key)!.textChecked = true;
       if (reflow.has(key) && ["x", "y", "text", "width", "height"].includes(p))
         continue;
       if (p === "text" && !match.text) continue;
@@ -548,6 +679,13 @@ export function inspect(
       });
     }
   }
+  if (rejected)
+    notes.push({
+      confidence: "low_confidence",
+      zone: "页面",
+      count: rejected,
+      reason: "文字不同且缺少独立锚点，未核对",
+    });
   if (!issues.length)
     issues.push({
       key: "",

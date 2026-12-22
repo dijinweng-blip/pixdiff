@@ -1,3 +1,5 @@
+import { verified as isVerified } from "./visual";
+import { noticeLines, reviewHint } from "./coverage";
 import { tilesIn } from "./tiles";
 import { coverageLabel } from "./coverage";
 import { completed, scopeOf } from "./scope";
@@ -203,9 +205,7 @@ function measured(pair: Pair, findings: Finding[]) {
     key: "No-" + (i + 1),
     property: item.title,
     advice: findingAdvice(item),
-    status: item.details.some((d) => d.status === 3)
-      ? (3 as const)
-      : (1 as const),
+    status: isVerified(item) ? (3 as const) : (1 as const),
     origin: {
       x: item.left.x * pair.design.width,
       y: item.left.y * pair.design.height,
@@ -232,8 +232,7 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
       .join("");
   const total = checked.reduce((s, p) => s + p.issues.length, 0);
   const measuredCount = checked.reduce(
-    (s, p) =>
-      s + p.issues.filter((f) => f.details.some((d) => d.status === 3)).length,
+    (s, p) => s + p.issues.filter((f) => isVerified(f)).length,
     0,
   );
   const estimated = checked.reduce((sum, p) => sum + p.estimatedCount, 0);
@@ -331,7 +330,7 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
     article{grid-template-columns:minmax(0,4fr) minmax(0,6fr)}
     .crops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
     .crops small{display:block;margin-bottom:5px;font-variant-numeric:tabular-nums}
-    .delta{color:#ffc77a;font-weight:600}
+    .review{padding:12px 16px;background:#191f29;border:1px solid #384556;border-radius:10px;margin:10px 0}.review p{margin:4px 0}\n    .delta{color:#ffc77a;font-weight:600}
     table{width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums}
     td,th{padding:5px;border-bottom:1px solid #373e49;font-weight:400}.different td:last-child{color:#ff979b}
     @media(max-width:1150px){article{grid-template-columns:1fr}.images{position:static}ol{max-height:none}}
@@ -344,7 +343,7 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
   if (multi) {
     const { entries, noise } = scopeOf(checked);
     const cards = entries.map(({ page, issue, n, i }) => {
-      const verified = issue.details.some((d) => d.status === 3);
+      const verified = isVerified(issue);
       return `<li data-priority="${issue.priority}" class="s${verified ? 3 : 1}"><a href="#p${n}i${i}">${escape(page.name)} ↗</a><b>${issue.priority} · ${escape(issue.title)}</b>${closeup(asPair(page), n, issue, page.values)}<p>${escape(findingAdvice(issue))}</p></li>`;
     });
     const archive = noise.length
@@ -376,6 +375,15 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
           () =>
             "</h2>" +
             (multi ? "<small>" + escape(coverageLabel([p])) + "</small>" : "") +
+            (p.coverage?.notices?.length
+              ? '<div class="review"><strong>已跳过分区 / 未核对提示</strong>' +
+                noticeLines(p.coverage)
+                  .map((line) => "<p>" + escape(line) + "</p>")
+                  .join("") +
+                "<small>" +
+                reviewHint +
+                "</small></div>"
+              : "") +
             stateCards(p, n),
         )
         .replace(

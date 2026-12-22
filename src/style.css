@@ -470,3 +470,24 @@ article label input {
     flex-basis: 165px;
   }
 }
+
+.confidence {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--soft);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.confidence summary {
+  cursor: pointer;
+  color: var(--link);
+  font-weight: 550;
+}
+.confidence small {
+  display: block;
+  margin-top: 7px;
+  white-space: normal;
+  line-height: 1.55;
+  color: var(--dim);
+}

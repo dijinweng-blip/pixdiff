@@ -47,6 +47,11 @@ function visit(layer,x,y,skip) {
     }
     const fills = (style.fills || []).filter(fill=>fill.enabled)
     if (fills.length===1 && fills[0].fillType==='Color') b.background=fills[0].color
+    const strokes = (style.borders || []).filter(border=>border.enabled)
+    if(strokes.length===1 && strokes[0].fillType==='Color'){
+      b.borderWidth=strokes[0].thickness
+      b.borderColor=strokes[0].color
+    }
     const radii=style.corners && style.corners.radii
     if (radii && radii.length && radii.every(v=>v===radii[0])) b.radius=radii[0]
     if (b.width>0 && b.height>0) boxes.push(b)

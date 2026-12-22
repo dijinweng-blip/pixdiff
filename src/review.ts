@@ -50,7 +50,9 @@ export async function examine(
   record.coverage = local.coverage;
   if (config)
     record.issues.push(
-      ...(await visual(pair, client(config), config.model, signal)),
+      ...(await visual(pair, client(config), config.model, signal)).map(
+        (f) => ({ ...f, confidence: "low_confidence" as const, details: [] }),
+      ),
     );
   return record;
 }

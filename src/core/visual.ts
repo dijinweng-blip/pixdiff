@@ -22,6 +22,8 @@ export type Point = { x: number; y: number };
 export type Finding = {
   bounds?: { design: Box; actual: Box };
   state?: boolean;
+  confidence?: import("./layout").Confidence;
+  affectedRows?: number[];
   pixels?: boolean;
   title: string;
   advice: string;
@@ -31,6 +33,13 @@ export type Finding = {
   missing?: "design" | "actual";
   id: string;
 };
+export function verified(f: Finding) {
+  return (
+    !f.state &&
+    (!f.confidence || f.confidence === "verified") &&
+    f.details.some((i) => i.status === 3)
+  );
+}
 export function findingAdvice(item: Finding) {
   if (!item.missing) return item.advice;
   const side = item.missing === "actual" ? "实测侧" : "设计侧";
@@ -52,6 +61,11 @@ export const labels: Record<string, string> = {
   radius: "圆角",
   color: "文字颜色",
   background: "背景色",
+  borderWidth: "边框宽度",
+  borderColor: "边框颜色",
+  insetLeft: "左内边距",
+  insetRight: "右内边距",
+  align: "对齐",
 };
 export function format(value: string, property?: string) {
   if (property === "text" || (property === "fontWeight" && value)) return value;

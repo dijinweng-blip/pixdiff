@@ -1,3 +1,4 @@
+import type { Decision, Notice } from "./layout";
 import {
   inspect,
   overlapHeight,
@@ -25,6 +26,8 @@ export function measureLocal(
   { page, design, actual }: Pair,
   allowRegions = false,
 ) {
+  const decisions = new Map<string, Decision>(),
+    notices: Notice[] = [];
   const matched = new Map<string, Box>();
   const bottom = overlapHeight(design, actual);
   const visible = (c: Capture) => ({
@@ -43,8 +46,10 @@ export function measureLocal(
     visible(actual),
     [],
     matched,
+    decisions,
+    notices,
   );
-  if (!allowRegions && !issues.some((i) => i.status >= 2))
+  if (!allowRegions && !notices.length && !issues.some((i) => i.status >= 2))
     throw Error("未找到可靠的图层与 DOM 配对，请使用 AI 视觉深度复核");
   const groups = new Map<string, Issue[]>();
   for (const i of issues) {
@@ -67,6 +72,7 @@ export function measureLocal(
     fonts: 0,
     text: 0,
     visuals: 0,
+    ...(notices.length ? { notices } : {}),
   };
   const skipped = [...design.boxes, ...actual.boxes].filter(
     (b) => b.textOmitted,
@@ -81,7 +87,7 @@ export function measureLocal(
     if (box.kind === "text" || box.text) {
       if (box.fontSize != null && dom.fontSize != null)
         coverage.fonts += box.members ?? 1;
-      if (box.text && dom.text) coverage.text++;
+      if (decisions.get(box.key)?.textChecked) coverage.text++;
     }
     if (!details) continue;
     details.sort(
@@ -91,6 +97,7 @@ export function measureLocal(
       box.fontSize != null ? "文字" : box.background ? "色块" : "控件";
     result.push({
       id: "local:" + box.key,
+      confidence: "verified",
       title:
         name +
         " " +
@@ -112,5 +119,82 @@ export function measureLocal(
       details,
     });
   }
-  return { findings: result, matched, coverage, prepared };
+  return {
+    findings: aggregateSlots(result, decisions),
+    matched,
+    coverage,
+    prepared,
+    decisions,
+  };
+}
+
+// Group each style delta independently. Only combine properties if exactly
+// the same rows are affected. Keep the first real pair for both screenshots.
+function aggregateSlots(items: Finding[], decisions: Map<string, Decision>) {
+  if (!items.some((item) => decisions.get(item.bounds!.design.key)?.slot))
+    return items;
+  const singles: Finding[] = [];
+  const byDelta = new Map<
+    string,
+    {
+      group: string;
+      label: string;
+      sample: Finding;
+      detail: Issue;
+      rows: number[];
+    }
+  >();
+  for (const item of items.sort((a, b) => a.left.y - b.left.y)) {
+    const slot = decisions.get(item.bounds!.design.key)?.slot;
+    if (!slot) {
+      singles.push(item);
+      continue;
+    }
+    for (const detail of item.details) {
+      const key = JSON.stringify([
+        slot.group,
+        detail.property,
+        detail.expected,
+        detail.actual,
+      ]);
+      let entry = byDelta.get(key);
+      if (!entry) {
+        entry = {
+          group: slot.group,
+          label: slot.label,
+          sample: item,
+          detail,
+          rows: [],
+        };
+        byDelta.set(key, entry);
+      }
+      entry.rows.push(slot.row);
+    }
+  }
+  const combined = new Map<string, Finding>();
+  for (const { group, label, sample, detail, rows } of byDelta.values()) {
+    const key = JSON.stringify([group, rows]);
+    const f = combined.get(key) ?? {
+      ...sample,
+      id: "slot:" + key,
+      title: label,
+      affectedRows: rows,
+      details: [],
+      advice: "",
+    };
+    f.details.push(detail);
+    combined.set(key, f);
+  }
+  for (const f of combined.values()) {
+    const rows = f.affectedRows!;
+    f.title =
+      "列表" +
+      f.title +
+      " · " +
+      rows.length +
+      " 行 · " +
+      f.details.map((i) => labels[i.property]).join("、");
+    f.advice = "示例定位到第 " + rows[0] + " 行。请检查同一槽位的公共样式。";
+  }
+  return singles.concat([...combined.values()]);
 }

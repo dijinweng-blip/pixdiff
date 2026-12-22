@@ -90,7 +90,10 @@ export async function auditLocal(
   read: Sampler = sample,
 ) {
   signal.throwIfAborted();
-  const { matched, coverage, prepared, findings } = measureLocal(pair, true);
+  const { matched, coverage, prepared, findings, decisions } = measureLocal(
+    pair,
+    true,
+  );
   const { design, actual } = pair,
     bottom = overlapHeight(design, actual);
   const usable = (c: Capture) =>
@@ -102,8 +105,15 @@ export async function auditLocal(
         b.x >= 0 &&
         b.x + b.width <= c.width + 1,
     );
-  const left = usable(prepared),
-    right = usable(actual),
+  // Never let the independent visual fallback revive a rejected pairing.
+  const gated = [...decisions.values()].some(
+    (d) => d.zone !== "页面" || d.slot || d.confidence === "skipped_zone",
+  );
+  const approved = new Set(matched.values());
+  const left = usable(prepared).filter(
+      (b) => !gated || (matched.has(b.key) && !decisions.get(b.key)?.slot),
+    ),
+    right = usable(actual).filter((b) => !gated || approved.has(b)),
     bands = alignment(design, actual);
   const project = (b: Box) => midY(b) + (bands?.shift(midY(b), true) ?? 0);
   const lrows = rowIcons(left),
@@ -123,7 +133,7 @@ export async function auditLocal(
           (Math.abs(midX(t) - midX(v)) < v.width * 0.4 &&
             Math.abs(v.y - t.y - t.height) < Math.max(40, t.height))),
     );
-  for (const b of left.filter((b) => b.text)) {
+  for (const b of left.filter((b) => b.text && !decisions.get(b.key)?.fluid)) {
     const l = following(b, lrows),
       fl = fill(b, left);
     const target = matched.get(b.key);
@@ -183,7 +193,7 @@ export async function auditLocal(
     taken.add(v);
     for (const i of [...l, ...r]) taken.add(i);
   }
-  for (const row of lrows) {
+  for (const row of gated ? [] : lrows) {
     if (taken.has(row[0])) continue;
     const b = united(row);
     const other = rrows.find((items) => {
@@ -213,7 +223,7 @@ export async function auditLocal(
       continue;
     regions.push({ design: b, actual: v });
   }
-  if (!regions.length && !matched.size)
+  if (!regions.length && !matched.size && !coverage.notices?.length)
     throw new NoMatchError(
       "未找到可靠的图层与 DOM 配对，请使用 AI 视觉深度复核",
     );
