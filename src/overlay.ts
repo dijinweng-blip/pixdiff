@@ -22,7 +22,12 @@ type Action = {
   marks?: Mark[];
   select?: number;
   options?: Options;
-  design?: { width: number; tile: Tile; fit: boolean };
+  design?: {
+    width: number;
+    tile: Tile;
+    fit: boolean;
+    region?: import("./core/closeup").Rect;
+  };
   url?: string;
 };
 export async function paint(tabId: number, action: Action) {
@@ -318,8 +323,14 @@ function overlay(a: Action) {
     if (value.design) {
       const { tile: t, width, fit } = value.design;
       if (t.index === 1) onion.replaceChildren();
-      const factor = fit ? pos().width / width : 1;
-      onion.style.left = fit ? "0" : (pos().width - width) / 2 + "px";
+      const { region } = value.design;
+      const factor = fit ? (region?.width ?? pos().width) / width : 1;
+      onion.style.top = (region?.y ?? 0) + "px";
+      onion.style.left = region
+        ? region.x + "px"
+        : fit
+          ? "0"
+          : (pos().width - width) / 2 + "px";
       {
         const im = new Image();
         im.src = t.image;

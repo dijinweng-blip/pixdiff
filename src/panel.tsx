@@ -1,3 +1,7 @@
+import { Detail, SelectRegion, type Picked } from "./Detail";
+import { pickRegion, cut } from "./region";
+import { handoff, itemKey } from "./handoff";
+import { Crop, Copy } from "lucide-react";
 import { verified } from "./core/visual";
 import { noticeLines, reviewHint } from "./core/coverage";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -66,6 +70,10 @@ async function active() {
   return tab as chrome.tabs.Tab & { id: number; url: string };
 }
 function App() {
+  const [ignored, ignore] = useState<Set<string>>(new Set());
+  const [copied, copy] = useState(false);
+  const [croppedHistory, cropped] = useState(false);
+  const [picked, pick] = useState<Picked>();
   const [design, D] = useState<Design>(),
     [record, R] = useState<RecordQA>();
   const [busy, B] = useState(""),
@@ -75,7 +83,7 @@ function App() {
   const [boards, L] = useState<Board[]>([]),
     [history, H] = useState<Summary[]>([]);
   const [cfg, C] = useState(defaults),
-    [filter, F] = useState("全部"),
+    [filter, F] = useState("已核实"),
     [selected, S] = useState(-1);
   const [options, O] = useState(initial),
     [adjust, A] = useState(false),
@@ -124,10 +132,15 @@ function App() {
         : [],
     [done],
   );
-  const shown = useMemo(
-    () => all.filter(({ f }) => filter === "全部" || filter === f.priority),
-    [all, filter],
-  );
+  const counts = (k: string) =>
+    all.filter(({ f }) =>
+      ignored.has(itemKey(f))
+        ? k === "已忽略"
+        : k === "已核实"
+          ? verified(f)
+          : f.priority === k,
+    );
+  const shown = useMemo(() => counts(filter), [all, filter, ignored]);
   const docs = useMemo(() => tree(boards, q), [boards, q]);
   function fail(e: unknown) {
     E(msg(e));
@@ -164,8 +177,11 @@ function App() {
     S(-1);
     V(true);
     D(d);
+    cropped(!!r?.region);
     R(r);
-    F("全部");
+    F("已核实");
+    ignore(new Set());
+    copy(false);
     M("");
     P(undefined);
   }
@@ -229,27 +245,48 @@ function App() {
     await paint(tab.id, {
       url: tab.url,
       version: rec?.actual.version,
-      marks: show
-        ? items.flatMap(({ f, mark }, i) =>
-            i === index && f.targets?.length
-              ? f.targets.map(({ x, y, width, height, selector }) => ({
-                  ...mark,
-                  group: i,
-                  selector,
-                  box: { x, y, width, height },
-                }))
-              : [mark],
-          )
-        : [],
+      marks:
+        show && filter !== "已忽略"
+          ? items.flatMap(({ f, mark }, i) =>
+              i === index && f.targets?.length
+                ? f.targets.map(({ x, y, width, height, selector }) => ({
+                    ...mark,
+                    group: i,
+                    selector,
+                    box: {
+                      x: x + (rec?.region?.x ?? 0),
+                      y: y + (rec?.region?.y ?? 0),
+                      width,
+                      height,
+                    },
+                  }))
+                : [
+                    {
+                      ...mark,
+                      box: {
+                        ...mark.box,
+                        x: mark.box.x + (rec?.region?.x ?? 0),
+                        y: mark.box.y + (rec?.region?.y ?? 0),
+                      },
+                    },
+                  ],
+            )
+          : [],
       select: index,
       options: opts,
     });
     if (opts.enabled && init) {
-      const tiles = tilesIn(design);
+      const sheet = rec?.design ?? design;
+      const tiles = tilesIn(sheet);
       for (const tile of tiles)
         await paint(tab.id, {
           url: tab.url,
-          design: { width: design.width, tile, fit: !design.board },
+          design: {
+            width: sheet.width,
+            tile,
+            fit: !sheet.board,
+            region: rec?.region,
+          },
         });
     }
   }
@@ -337,6 +374,41 @@ function App() {
       M("");
     });
   }
+  function selectComponent() {
+    if (!design) return;
+    void task("点选网页组件 · Esc 取消", async () => {
+      const tab = await active();
+      await clear();
+      V(false);
+      O(initial);
+      S(-1);
+      const picked = await pickRegion(tab);
+      if (picked) {
+        pick(picked);
+        M("局部区域走查");
+      }
+    });
+  }
+  async function save(result: RecordQA) {
+    R(result);
+    const report = completed([result])[0];
+    F(
+      report?.issues.length && !report.issues.some(verified)
+        ? "待确认"
+        : report?.states.length && !report.issues.length
+          ? "轮播"
+          : "已核实",
+    );
+    ignore(new Set());
+    copy(false);
+    S(-1);
+    V(true);
+    try {
+      await write(result);
+    } catch (e) {
+      throw Error("报告已生成，历史保存失败 · " + msg(e));
+    }
+  }
   function start(ai = false) {
     if (!design) return;
     M("");
@@ -352,30 +424,24 @@ function App() {
         ai && record ? record.actual : await capture(tab, design, B);
       B(ai ? "正在复核 · 不自动重试" : "本地精确比对");
       const result = await examine(
-        design,
+        ai && record ? record.design : design,
         actual,
         tab.url,
         run.current!.signal,
         ai ? cfg : undefined,
       );
-      R(result);
-      F("全部");
-      V(true);
-      try {
-        await write(result);
-      } catch (e) {
-        throw Error("报告已生成，历史保存失败 · " + msg(e));
-      }
+      if (ai) result.region = record?.region;
+      await save(result);
     });
   }
   useEffect(() => {
     if (!record || !visible) return;
     void draw(selected, options, true).catch(fail);
-  }, [record, filter, visible]);
+  }, [record, filter, visible, ignored]);
   function exportReport() {
     void task("导出中", async () => {
       if (!record) return;
-      const blob = await exportHtml(record);
+      const blob = await exportHtml(record, ignored);
       const url = URL.createObjectURL(blob),
         a = document.createElement("a");
       a.download =
@@ -456,26 +522,56 @@ function App() {
         <button
           className="primary"
           disabled={!!busy || !design}
-          onClick={() => start()}
+          onClick={() => (croppedHistory ? openBoards() : start())}
         >
           {busy ? <LoaderCircle className="spin" /> : <ScanLine />}
-          {busy || "开始走查"}
+          {busy || (croppedHistory ? "重选整页设计稿" : "开始走查")}
         </button>
-        <button
-          className="ai"
-          disabled={!!busy || !design}
-          onClick={() => settings(false).catch(fail)}
-        >
-          <Sparkles />
-          AI 深度复核
-        </button>
+        <div className="splitActions">
+          <button
+            className="ai"
+            disabled={!!busy || !design}
+            onClick={selectComponent}
+          >
+            <Crop />
+            局部区域走查
+          </button>
+          <button
+            className="ai"
+            disabled={!!busy || !design}
+            onClick={() => settings(false).catch(fail)}
+          >
+            <Sparkles />
+            AI 深度复核
+          </button>
+        </div>
         {!modal && notice}
       </section>
       <section className="results">
         <div className="row">
-          <strong>{done ? "已核实差异" : "走查结果"}</strong>
-          {done && <em>{done.issues.filter(verified).length}</em>}
+          <strong>
+            {done ? (record?.region ? "局部走查" : "走查结果") : "走查结果"}
+          </strong>
+
           <span />
+          {done && (
+            <button
+              className="copy"
+              disabled={!!busy || !counts("已核实").length}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(handoff(done, ignored));
+                  copy(true);
+                  setTimeout(() => copy(false), 2200);
+                } catch (e) {
+                  fail(e);
+                }
+              }}
+            >
+              <Copy size={14} />
+              {copied ? "已复制" : "复制研发清单"}
+            </button>
+          )}
           {done && (
             <button
               title={visible ? "隐藏标注" : "显示标注"}
@@ -502,7 +598,15 @@ function App() {
               )}
             </small>
             <nav>
-              {["全部", "P0", "P1", "P2", "待确认", "轮播"].map((k) => (
+              {[
+                "已核实",
+                "P0",
+                "P1",
+                "P2",
+                "待确认",
+                ...(done.states.length ? ["轮播"] : []),
+                ...(ignored.size ? ["已忽略"] : []),
+              ].map((k) => (
                 <button
                   key={k}
                   disabled={!!busy}
@@ -513,11 +617,7 @@ function App() {
                   }}
                 >
                   {k}
-                  <small>
-                    {k === "全部"
-                      ? all.length
-                      : all.filter((v) => v.f.priority === k).length}
-                  </small>
+                  <small>{counts(k).length}</small>
                 </button>
               ))}
             </nav>
@@ -531,43 +631,79 @@ function App() {
                 </div>
               )}
               {shown.map(({ f, mark, rows }, i) => (
-                <button
-                  className="issue"
-                  aria-pressed={selected === i}
-                  key={i}
-                  disabled={!!busy}
-                  onClick={(e) => {
-                    E("");
-                    S(i);
-                    V(true);
-                    draw(i, options, true).catch(fail);
-                    const row = e.currentTarget;
-                    requestAnimationFrame(() =>
-                      row.scrollIntoView({ block: "nearest" }),
-                    );
-                  }}
+                <div
+                  className={selected === i ? "detail" : ""}
+                  key={itemKey(f)}
                 >
-                  <em data-level={f.priority}>{f.priority}</em>
-                  <span>
-                    <b>{f.title}</b>
-                    {rows.length ? (
-                      rows
-                        .slice(0, selected === i ? undefined : 1)
-                        .map((r, j) => (
-                          <small key={j}>
-                            {r.label} · 设计 {r.design}　实测 {r.actual}{" "}
-                            <u>{r.delta}</u>
-                          </small>
-                        ))
-                    ) : (
-                      <small>{mark.detail}</small>
-                    )}
-                    {selected === i && rows.length > 0 && (
-                      <small>{f.advice}</small>
-                    )}
-                  </span>
-                  <ChevronRight />
-                </button>
+                  <button
+                    className="issue"
+                    aria-pressed={selected === i}
+                    key={i}
+                    disabled={!!busy}
+                    onClick={(e) => {
+                      E("");
+                      const next = selected === i ? -1 : i;
+                      S(next);
+                      if (record && target.current && filter !== "已忽略") {
+                        V(true);
+                        draw(next, options, true).catch(fail);
+                      } else if (record && filter !== "已忽略")
+                        active()
+                          .then((tab) => {
+                            if (tab.url === record.url) {
+                              V(true);
+                              return draw(next, options, true);
+                            }
+                          })
+                          .catch((e) => console.warn("仅显示本地对照", e));
+                      const row = e.currentTarget.parentElement!;
+                      requestAnimationFrame(() =>
+                        row.scrollIntoView({ block: "nearest" }),
+                      );
+                    }}
+                  >
+                    <em data-level={f.priority}>{f.priority}</em>
+                    <span>
+                      <b>{f.title}</b>
+                      {rows.length ? (
+                        rows
+                          .slice(0, selected === i ? undefined : 1)
+                          .map((r, j) => (
+                            <small key={j}>
+                              {r.label} · 设计 {r.design}　实测 {r.actual}{" "}
+                              <u>{r.delta}</u>
+                            </small>
+                          ))
+                      ) : (
+                        <small>{mark.detail}</small>
+                      )}
+                      {selected === i && rows.length > 0 && (
+                        <small>{f.advice}</small>
+                      )}
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  {selected === i && (
+                    <>
+                      <Detail d={done.design} a={done.actual} f={f} />
+                      <button
+                        className="reviewAction"
+                        onClick={() => {
+                          const key = itemKey(f),
+                            next = new Set(ignored);
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          ignore(next);
+                          copy(false);
+                          S(-1);
+                          if (filter === "已忽略" && !next.size) F("已核实");
+                        }}
+                      >
+                        {ignored.has(itemKey(f)) ? "恢复此项" : "忽略此项"}
+                      </button>
+                    </>
+                  )}
+                </div>
               ))}
               {!!done.coverage?.notices?.length && (
                 <details className="confidence">
@@ -707,6 +843,34 @@ function App() {
               </small>
             )}
             {notice}
+            {modal === "局部区域走查" && picked && design && (
+              <SelectRegion
+                p={picked}
+                d={design}
+                busy={!!busy}
+                onRun={(r) =>
+                  task("正在核对局部", async () => {
+                    const tab = await active();
+                    if (tab.url !== picked.url)
+                      throw Error("网页已切换，请重新点选");
+                    const local = await cut(design, r);
+                    if (design.board && !local.boxes.length)
+                      throw Error("框内没有完整图层，请扩大范围");
+                    local.name = design.name + " · 局部";
+                    const result = await examine(
+                      local,
+                      picked.actual,
+                      picked.url,
+                      run.current!.signal,
+                    );
+                    result.region = picked.rect;
+                    M("");
+                    pick(undefined);
+                    await save(result);
+                  })
+                }
+              />
+            )}
             {modal === "选设计稿" && (
               <>
                 {pending ? (

@@ -7,6 +7,7 @@ import { asPair, page, type PagePair } from "./core/session";
 import type { Design } from "./source";
 export type RecordQA = PagePair & {
   design: Design;
+  region?: import("./core/closeup").Rect;
   date: number;
   url: string;
   actual: Capture & { source: "extension" };

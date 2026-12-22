@@ -1,3 +1,4 @@
+import { cornerPairs } from "./corners";
 import { anchorsIn, toolbars, type StructureCheck } from "./landmarks";
 import type { Box, Capture } from "./evidence";
 import { labelIn, differentScript } from "./paint";
@@ -17,6 +18,7 @@ export type Decision = {
   target?: Box;
   slot?: Slot;
   fluid?: boolean;
+  checkState?: boolean;
   textChecked?: boolean;
   caption?: string;
 };
@@ -333,6 +335,23 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
           fluid: true,
         });
         used.add(r as Box);
+        const available = D.filter(
+          (b) => !locked.has(b) && !matched.has(b) && !inTools(b),
+        );
+        for (const [b, pair] of cornerPairs(
+          available,
+          A.filter((v) => !used.has(v)),
+          l,
+          r,
+        )) {
+          matched.set(b, {
+            ...pair,
+            zone: name,
+            confidence: "verified",
+            fluid: true,
+          });
+          used.add(pair.target);
+        }
       }
       const candidates = A.filter((v) => !used.has(v));
       // Label-driven fills can change width across locales. Verify their
@@ -434,7 +453,11 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
             )
           ),
       );
-      if (edge) anchors.push(l as Box);
+      if (edge) {
+        anchors.push(l as Box);
+        for (const b of matched.keys())
+          if (!anchors.includes(b) && b.background && b.radius) anchors.push(b);
+      }
       // A recognised toolbar contributes one structural anchor, never individual icon matches.
       const groups = edge
         ? bars.filter((b) => inside(b.design, l) && inside(b.actual, r)).length

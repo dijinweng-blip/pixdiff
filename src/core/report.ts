@@ -44,7 +44,7 @@ function section(
   n: number,
   include: boolean,
   title?: string,
-  crops?: { html: string; priority: Priority }[],
+  crops?: { html: string; priority: Priority | "待确认" }[],
 ) {
   // Preserve stable HTML anchors while displaying differences first.
   const positionsByIssue = new Map(raw.map((issue, index) => [issue, index]));
@@ -220,8 +220,17 @@ function measured(pair: Pair, findings: Finding[]) {
 
 // A plain HTML file, no scripts, remote data or raw layer/DOM payloads.
 // :target works for directory navigation as well as deep links to an issue or a pin.
-export function interactive({ pages }: Session, estimates?: Estimates) {
+export function interactive(
+  { pages }: Session,
+  estimates?: Estimates,
+  include?: (item: Finding) => boolean,
+) {
   const checked = completed(pages, estimates);
+  if (include)
+    for (const page of checked) {
+      page.issues = page.issues.filter(include);
+      page.states = page.states.filter(include);
+    }
   if (!checked.length) throw Error("还没有完成走查的页面。");
   const stateCards = (p: (typeof checked)[number], n: number) =>
     p.states
@@ -280,15 +289,18 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
         .join(""),
     )
     .join("");
-  const totals = prioritySummary(checked.flatMap((p) => p.issues));
-  const controls = filters
+  const totals =
+    "已核实 · " +
+    prioritySummary(checked.flatMap((p) => p.issues).filter(isVerified));
+  const reportFilters = [...filters, { label: "待确认", levels: ["待确认"] }];
+  const controls = reportFilters
     .map(
       ({ label }, i) =>
         `<input type="radio" name="severity" id="priority${i}" ${i === 0 ? "checked" : ""}><label for="priority${i}">${label}</label>`,
     )
     .join("");
   // Keep numbering and deep links identical to the workbench, without report scripts.
-  const filtering = filters
+  const filtering = reportFilters
     .slice(1)
     .map(({ levels }, i) => {
       const active = `body:has(#priority${i + 1}:checked)`;
@@ -344,13 +356,28 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
     const { entries, noise } = scopeOf(checked);
     const cards = entries.map(({ page, issue, n, i }) => {
       const verified = isVerified(issue);
-      return `<li data-priority="${issue.priority}" class="s${verified ? 3 : 1}"><a href="#p${n}i${i}">${escape(page.name)} ↗</a><b>${issue.priority} · ${escape(issue.title)}</b>${closeup(asPair(page), n, issue, page.values)}<p>${escape(findingAdvice(issue))}</p></li>`;
+      return `<li data-priority="${verified ? issue.priority : "待确认"}" class="s${verified ? 3 : 1}"><a href="#p${n}i${i}">${escape(page.name)} ↗</a><b>${verified ? issue.priority : "待确认"} · ${escape(issue.title)}</b>${closeup(asPair(page), n, issue, page.values)}<p>${escape(findingAdvice(issue))}</p></li>`;
     });
     const archive = noise.length
       ? `<div class="ruled"><input id="archive" type="checkbox"><label for="archive">已过滤的状态差异与误报 · ${noise.length}　⌄</label><div>${noise.map((line) => "<p>" + escape(line) + "</p>").join("")}</div></div>`
       : "";
     parts.push(
-      `<section id="summary"><h2>全部汇总</h2>${checked.map(stateCards).join("")}<ol>${cards.join("") || "<li>未发现明显差异。</li>"}<li class="empty">此筛选下没有问题。</li></ol>${archive}</section>`,
+      `<section id="summary"><h2>全部汇总</h2>${checked
+        .map((p) =>
+          p.coverage?.notices?.length
+            ? '<details class="review"><summary>' +
+              escape(p.name) +
+              " · 已跳过分区 / 未核对提示</summary>" +
+              noticeLines(p.coverage)
+                .map((line) => "<p>" + escape(line) + "</p>")
+                .join("") +
+              escape(reviewHint) +
+              "</details>"
+            : "",
+        )
+        .join(
+          "",
+        )}${checked.map(stateCards).join("")}<ol>${cards.join("") || "<li>未发现明显差异。</li>"}<li class="empty">此筛选下没有问题。</li></ol>${archive}</section>`,
     );
   }
   checked.forEach((p, n) => {
@@ -367,7 +394,7 @@ export function interactive({ pages }: Session, estimates?: Estimates) {
         p.name || "未命名页面",
         p.issues.map((f) => ({
           html: closeup(pair, n, f, p.values),
-          priority: f.priority,
+          priority: isVerified(f) ? f.priority : "待确认",
         })),
       )
         .replace(

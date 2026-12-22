@@ -218,6 +218,23 @@ function measure() {
       )
     )
       item.carousel = true;
+    if (
+      el.matches?.("input:placeholder-shown,textarea:placeholder-shown") &&
+      !el.closest("[data-private]") &&
+      el.placeholder?.trim()
+    ) {
+      const pseudo = getComputedStyle(el, "::placeholder");
+      item.kind = "text";
+      if (Array.from(el.placeholder).length <= 2048)
+        item.text = el.placeholder.trim().replace(/\s+/gu, " ");
+      else item.textOmitted = true;
+      item.color = color(pseudo.color);
+      item.fontSize = parseFloat(pseudo.fontSize);
+      item.fontWeight = parseFloat(pseudo.fontWeight);
+      item.lineHeight = pseudo.lineHeight.endsWith("px")
+        ? parseFloat(pseudo.lineHeight)
+        : undefined;
+    }
     if (!ids.nodes.has(el)) ids.nodes.set(el, ++ids.next);
     if (live) {
       const selector = path(el);

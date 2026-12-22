@@ -102,7 +102,7 @@ export function digest(
         a = frameKey(actual, f.right);
       // Don't merge a measured parent with a child that happens to sit at its midpoint.
       if (d && a && (!f.id?.startsWith("local:") || d === f.details[0].key))
-        key = JSON.stringify([d, a]);
+        key = JSON.stringify([d, a, f.confidence === "low_confidence"]);
     }
     const group = groups.get(key) ?? [];
     group.push(f);

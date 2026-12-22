@@ -26,13 +26,23 @@ async function reduce<T extends Capture>(c: T, quality: number): Promise<T> {
   }
   return { ...c, image: tiles[0].image, tiles: c.tiles ? tiles : undefined };
 }
-export async function exportHtml(record: RecordQA) {
+import { itemKey } from "./handoff";
+export async function exportHtml(
+  record: RecordQA,
+  ignored = new Set<string>(),
+) {
+  const include = (f: import("./core/visual").Finding) =>
+    !ignored.has(itemKey(f));
   try {
-    return interactive({ pages: [record] });
+    return interactive({ pages: [record] }, undefined, include);
   } catch (e) {
     if (!(e instanceof Error) || !e.message.includes("50 MB")) throw e;
   }
   const design = await reduce(record.design, 0.88),
     actual = await reduce(record.actual, 0.88);
-  return interactive({ pages: [{ ...record, design, actual }] });
+  return interactive(
+    { pages: [{ ...record, design, actual }] },
+    undefined,
+    include,
+  );
 }

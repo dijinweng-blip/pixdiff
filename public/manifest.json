@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sketch 走查",
   "description": "从 Sketch 或图片对比当前网页，原位查看样式、文案与视觉差异，导出离线报告。",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "minimum_chrome_version": "120",
   "action": {
     "default_title": "打开 Sketch 走查"

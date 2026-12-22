@@ -124,27 +124,33 @@ export function measureLocal(
     const name =
       box.fontSize != null ? "文字" : box.background ? "色块" : "控件";
     const decisionZone = decisions.get(box.key)?.zone;
+    const uncertain =
+      decisions.get(box.key)?.checkState &&
+      details.some((i) =>
+        ["background", "color", "borderColor"].includes(i.property),
+      );
     result.push({
       id:
         decisionZone?.endsWith("底部栏") || decisionZone?.endsWith("页头")
           ? "shell:" + box.key
           : "local:" + box.key,
-      confidence: "verified",
+      confidence: uncertain ? "low_confidence" : "verified",
       title:
         (decisionZone?.endsWith("底部栏") || decisionZone?.endsWith("页头")
           ? decisionZone + (box.text ? "「" + box.text.slice(0, 16) + "」" : "")
           : name + " " + (index + 1)) +
         " · " +
         details.map((i) => labels[i.property]).join("、"),
-      advice:
-        "建议将" +
-        details
-          .map(
-            (i) =>
-              labels[i.property] + "调整为 " + format(i.expected, i.property),
-          )
-          .join("，") +
-        "。",
+      advice: uncertain
+        ? "请先确认两侧的控件是否处于相同的可用状态。"
+        : "建议将" +
+          details
+            .map(
+              (i) =>
+                labels[i.property] + "调整为 " + format(i.expected, i.property),
+            )
+            .join("，") +
+          "。",
       left: center(design, box),
       right: center(actual, dom),
       bounds: { design: box, actual: dom },
