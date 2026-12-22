@@ -1,5 +1,5 @@
 import { reflowed, textPairs } from "./text-pairs";
-import { alignment, longPair } from "./alignment";
+import { alignment, longPair, desktopEdges } from "./alignment";
 import { validateTiles, imageData, type Tile } from "./tiles";
 import { sameTail, sameOutline, styled, tailOffset } from "./tail";
 export const properties = [
@@ -242,11 +242,20 @@ function geometry(
     } else if (box && !box.ignored && !skip.has(key)) available.push(box);
   }
   // Keep vertical positions in logical pixels, including on long pages.
+  const edges = desktopEdges(d, a);
   const norm = (b: Box, c: Capture) => {
     const width = fluidWidth(c, b.width) ? c.width : Math.max(d.width, a.width);
     const shift = c === a ? offset : undefined;
-    const x = b.x - (shift && !fluidWidth(c, b.width) ? shift.dx : 0);
+    const right = edges?.right(b, c);
+    const x =
+      b.x -
+      (edges && right && c === a
+        ? edges.dx
+        : shift && !fluidWidth(c, b.width)
+          ? shift.dx
+          : 0);
     return {
+      right,
       x: x / width,
       y: b.y - (shift?.shiftY(b) ?? 0),
       w: b.width / width,
@@ -282,6 +291,7 @@ function geometry(
       runner = 0;
     for (const r of bands.get(band(q.y + q.h / 2)) ?? []) {
       if (r.x >= q.x + q.w) break;
+      if (r.right !== q.right) continue;
       if (
         box.kind &&
         r.box.kind &&

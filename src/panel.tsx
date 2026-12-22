@@ -331,7 +331,7 @@ function App() {
       V(false);
       if (ai && record && record.url !== tab.url)
         throw Error("当前网页已改变，请先在该页重新走查，再确认发送图片。");
-      const actual = ai && record ? record.actual : await capture(tab, B);
+      const actual = ai && record ? record.actual : await capture(tab, design, B);
       B(ai ? "正在复核 · 不自动重试" : "本地精确比对");
       const result = await examine(
         design,

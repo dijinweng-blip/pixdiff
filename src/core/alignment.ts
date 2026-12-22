@@ -68,3 +68,28 @@ export function alignment(d: Capture, a: Capture, skip = new Set<string>()) {
   }
   return { dx, anchors, shift, shiftY: (b: Box) => shift(b.y) };
 }
+
+// Single-screen desktops stretch the middle column. Translate only the
+// right rail for matching, never the measurements used in the report.
+export function desktopEdges(d: Capture, a: Capture) {
+  const narrow = Math.min(d.width, a.width);
+  const dx = a.width - d.width;
+  if (
+    Math.abs(dx) < 1 ||
+    narrow < 800 ||
+    Math.abs(dx) > narrow / 2 ||
+    d.tiles ||
+    a.tiles ||
+    d.segment ||
+    a.segment ||
+    Math.max(d.height, a.height) >
+      Math.max(1100, Math.min(d.height, a.height) * 1.25)
+  )
+    return;
+  const rail = narrow / 3;
+  return {
+    dx,
+    right: (b: Box, c: Capture) =>
+      b.width <= rail && c.width - (b.x + b.width / 2) <= rail,
+  };
+}

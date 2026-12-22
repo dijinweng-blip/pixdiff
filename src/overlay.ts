@@ -31,7 +31,11 @@ export async function paint(tabId: number, action: Action) {
 // Serialized by Chrome. Never parse page text or model responses as markup.
 function overlay(a: Action) {
   type State = { destroy: () => void; render: (value: Action) => void };
-  const w = window as Window & { __webQA?: State; __qaPane?: HTMLElement };
+  const w = window as Window & {
+    __webQA?: State;
+    __qaPane?: HTMLElement;
+    __qaViewport?: { left: number; top: number };
+  };
   if (a.clear) {
     w.__webQA?.destroy();
     return true;
@@ -81,8 +85,8 @@ function overlay(a: Action) {
       y: root ? 0 : r.top + el.clientTop,
       width: el.clientWidth,
       height: el.clientHeight,
-      left: el.scrollLeft,
-      top: el.scrollTop,
+      left: el.scrollLeft - (w.__qaViewport?.left ?? 0),
+      top: el.scrollTop - (w.__qaViewport?.top ?? 0),
     };
   }
   function refresh() {
@@ -237,7 +241,9 @@ function overlay(a: Action) {
       chosen = value.select;
       const b = marks[chosen]?.box,
         v = pos();
-      if (b)
+      if (b && w.__qaViewport)
+        pane().scrollTo({ ...w.__qaViewport, behavior: "smooth" });
+      else if (b)
         pane().scrollTo({
           top: Math.max(0, b.y + b.height / 2 - v.height * 0.45),
           left: Math.max(0, b.x + b.width / 2 - v.width / 2),

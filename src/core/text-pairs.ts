@@ -1,5 +1,5 @@
 import type { Box, Capture } from "./evidence";
-import { alignment } from "./alignment";
+import { alignment, desktopEdges } from "./alignment";
 
 export const compact = (s: string) => s.replace(/\s+/gu, "");
 export const midY = (b: Pick<Box, "y" | "height">) => b.y + b.height / 2;
@@ -76,6 +76,20 @@ export function textPairs(design: Capture, actual: Capture, skip: Set<string>) {
   const words = design.boxes.filter(valid).sort((a, b) => a.x - b.x);
   if (!words.length || !fields.length) return { design, matches };
   const bands = alignment(design, actual, skip);
+  const edges = desktopEdges(design, actual);
+  // A title centred in the growing middle pane moves by half the width
+  // delta. Only accept an exact, unique label near that prediction.
+  const unique = (items: Box[]) => {
+    const byText = new Map<string, Box | null>();
+    if (edges)
+      for (const b of items) {
+        const key = compact(b.text!);
+        byText.set(key, byText.has(key) ? null : b);
+      }
+    return byText;
+  };
+  const layers = unique(words),
+    elements = unique(fields);
   const consumed = new Set<Box>(),
     groups = new Map<Box, Box>();
   const buckets = new Map<number, Box[]>();
@@ -85,15 +99,33 @@ export function textPairs(design: Capture, actual: Capture, skip: Set<string>) {
     buckets.get(i)!.push(word);
   }
   for (const field of fields.sort((a, b) => b.text!.length - a.text!.length)) {
-    const x = midX(field) - (bands?.dx ?? 0),
+    const right = edges?.right(field, actual);
+    const x = midX(field) - (edges && right ? edges.dx : (bands?.dx ?? 0)),
       y = midY(field) - (bands?.shiftY(field) ?? 0);
     const target = compact(field.text!);
+    const same = layers.get(target);
+    if (
+      edges &&
+      same &&
+      elements.get(target) === field &&
+      !consumed.has(same) &&
+      target.length >= 2 &&
+      Math.abs(midY(same) - y) <= Math.min(8, field.height * 0.35) &&
+      Math.abs(midX(field) - midX(same) - edges.dx / 2) <= 8 &&
+      Math.abs(same.height - field.height) <= Math.max(6, same.height * 0.35) &&
+      Math.abs(same.width - field.width) <= Math.max(12, same.width * 0.3)
+    ) {
+      consumed.add(same);
+      matches.set(same.key, field);
+      continue;
+    }
     const nearby: Box[] = [];
     const dy = Math.max(16, field.height * 0.7);
     for (let i = Math.floor((y - dy) / 64); i <= Math.floor((y + dy) / 64); i++)
       for (const b of buckets.get(i) ?? [])
         if (
           !consumed.has(b) &&
+          edges?.right(b, design) === right &&
           Math.abs(midY(b) - y) <= dy &&
           Math.abs(midX(b) - x) <= Math.max(48, field.width)
         )

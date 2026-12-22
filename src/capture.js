@@ -10,6 +10,37 @@ function measure() {
   // IDs exist only in Chrome's isolated world. Ordinals alone shift when a carousel inserts a slide.
   const ids = (window.__sketchMeasureIds ??= { nodes: new WeakMap(), next: 0 });
   const identities = [];
+  // Items scrolled under a chat header can still intersect the window.
+  // Exclude fully clipped rows without shrinking partial rows' measured sizes.
+  const clips = new Map();
+  const clipped = (el, rect) => {
+    for (
+      let parent = el.parentElement;
+      parent && parent !== document.body;
+      parent = parent.parentElement
+    ) {
+      if (!clips.has(parent)) {
+        const css = getComputedStyle(parent);
+        const clipX = css.overflowX !== "visible";
+        const clipY = css.overflowY !== "visible";
+        clips.set(
+          parent,
+          clipX || clipY
+            ? { clipX, clipY, rect: parent.getBoundingClientRect() }
+            : null,
+        );
+      }
+      const clip = clips.get(parent);
+      if (!clip) continue;
+      const r = clip.rect;
+      if (
+        (clip.clipX && (rect.right <= r.left || rect.left >= r.right)) ||
+        (clip.clipY && (rect.bottom <= r.top || rect.top >= r.bottom))
+      )
+        return true;
+    }
+    return false;
+  };
   const color = (c) => {
     const m = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(c);
     if (m)
@@ -22,7 +53,8 @@ function measure() {
       );
   };
   for (const el of document.querySelectorAll("body *")) {
-    const { x, y, width, height } = el.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    const { x, y, width, height } = rect;
     if (
       !width ||
       !height ||
@@ -35,6 +67,10 @@ function measure() {
     const css = getComputedStyle(el);
     if (
       css.visibility !== "visible" ||
+      (window.__qaViewport &&
+        css.position !== "fixed" &&
+        css.position !== "absolute" &&
+        clipped(el, rect)) ||
       css.opacity === "0" ||
       (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))
     )
@@ -213,7 +249,7 @@ function snapshotBoxes(before, after) {
     return box;
   });
 }
-async function snapshot(tab, stitching = false) {
+export async function snapshot(tab, stitching = false) {
   if (!/^https?:\/\//.test(tab.url))
     throw Error("仅支持获授权的 HTTP 或 HTTPS 测试页面");
   const read = async () => {
@@ -252,37 +288,63 @@ async function snapshot(tab, stitching = false) {
 }
 
 // Runs in the extension's isolated world. Restore even if its worker disappears.
-function pane(action, offset = 0) {
+function pane(action, offset = 0, designHeight = 0, imageWidth = 0) {
   const key = "__sketchFollowScroll";
   if (action === "start") {
     window[key]?.restore();
-    let node = document.scrollingElement,
-      best = 0;
-    for (const el of [node, ...document.querySelectorAll("body *")]) {
-      if (
-        el.scrollHeight <= el.clientHeight + 2 ||
-        (el !== node && !/scroll|auto/.test(getComputedStyle(el).overflowY))
-      )
-        continue;
-      const r = el.getBoundingClientRect();
-      if (
-        el !== node &&
-        (r.top < 0 ||
+    // Raw images may be Retina exports. Never upscale a single-screen
+    // image into a long design just because the browser is wider.
+    if (imageWidth > innerWidth) designHeight *= innerWidth / imageWidth;
+    const rootNode = document.scrollingElement;
+    if (!rootNode) throw Error("页面尚未加载完成");
+    delete window.__qaPane;
+    delete window.__qaViewport;
+    const viewport = () => {
+      window.__qaViewport = { left: scrollX, top: scrollY };
+      return { viewport: true };
+    };
+    if (designHeight <= Math.max(innerHeight * 1.25, 1100)) return viewport();
+
+    // A scrollable conversation or table is not the page. Prefer the root,
+    // then consider only an actually visible, wide primary scroll surface.
+    const overflow = (el) => el.scrollHeight > el.clientHeight + 2;
+    let node = rootNode;
+    if (
+      !overflow(rootNode) ||
+      /hidden|clip/.test(getComputedStyle(rootNode).overflowY)
+    ) {
+      let best = 0;
+      for (const el of document.querySelectorAll("body *")) {
+        if (el.clientWidth < innerWidth * 0.75 || !overflow(el)) continue;
+        const css = getComputedStyle(el);
+        if (
+          !/scroll|auto/.test(css.overflowY) ||
+          css.visibility !== "visible" ||
+          (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))
+        )
+          continue;
+        const r = el.getBoundingClientRect();
+        if (
+          r.width < innerWidth * 0.75 ||
+          r.top < 0 ||
           r.bottom > innerHeight + 1 ||
           r.left < 0 ||
-          r.right > innerWidth + 1)
-      )
-        continue;
-      const size = el.clientWidth * el.clientHeight;
-      if (size > best) {
-        node = el;
-        best = size;
+          r.right > innerWidth + 1
+        )
+          continue;
+        const size = el.clientWidth * el.clientHeight;
+        if (size > best) {
+          node = el;
+          best = size;
+        }
       }
+      if (!best) return viewport();
     }
     window.__qaPane = node;
     const r = node.getBoundingClientRect(),
       root = node === document.scrollingElement;
     const bounds = {
+      viewport: false,
       x: root ? 0 : r.left + node.clientLeft,
       y: root ? 0 : r.top + node.clientTop,
       width: node.clientWidth,
@@ -371,16 +433,20 @@ export function outputScaleFor(width, height, scale) {
   return lo;
 }
 // Freeze the initial extent: lazy/infinite lists must not move the finish line.
-export async function longPage(tab, deliver, progress) {
+export async function prepareCapture(tab, designHeight, imageWidth = 0) {
   const move = async (action, offset = 0) =>
     (
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: pane,
-        args: [action, offset],
+        args: [action, offset, designHeight, imageWidth],
       })
     )[0].result;
-  const b = await move("start");
+  const bounds = await move("start");
+  if (!bounds) throw Error("无法读取页面尺寸，请确认页面已加载并允许扩展访问");
+  return { bounds, move };
+}
+export async function longPage({ bounds: b, move }, tab, deliver, progress) {
   let sent = 0;
   try {
     if (!b?.width || !b.height) throw Error("滚动区域不可用");

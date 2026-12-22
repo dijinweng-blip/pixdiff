@@ -1,7 +1,12 @@
 import { type Capture, parseCapture, type Box } from "./core/evidence";
 import { type Board } from "./core/session";
 import { splitPage } from "./core/segments";
-import { outputScaleFor, longPage } from "./capture.js";
+import {
+  outputScaleFor,
+  longPage,
+  prepareCapture,
+  snapshot,
+} from "./capture.js";
 import { joinParts, type Tile } from "./core/tiles";
 export type Design = Capture & { name: string; board?: Board };
 export type Metadata = {
@@ -77,10 +82,22 @@ export async function designFor(
 }
 export async function capture(
   tab: chrome.tabs.Tab,
+  design: Design,
   progress: (text: string) => void,
 ) {
+  // Bitmap-only designs are compared at the page width, not at Retina pixels.
+  const area = await prepareCapture(
+    tab,
+    design.height,
+    design.board ? 0 : design.width,
+  );
+  if (area.bounds.viewport) {
+    progress("采集当前视口");
+    return parseCapture(await snapshot(tab));
+  }
   const shots: Capture[] = [];
   await longPage(
+    area,
     tab,
     async (frame: Capture) => {
       if (frame.truncated) throw Error("可见元素超过 10000 个，请精简后再采集");
