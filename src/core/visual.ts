@@ -24,6 +24,7 @@ export type Finding = {
   state?: boolean;
   confidence?: import("./layout").Confidence;
   affectedRows?: number[];
+  targets?: Box[];
   pixels?: boolean;
   title: string;
   advice: string;

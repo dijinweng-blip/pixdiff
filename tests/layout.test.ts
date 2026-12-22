@@ -82,11 +82,15 @@ test("不同栏宽与顶部偏移：按重复槽位分组，缺少摘要不串�
   assert.equal(r.decisions.get("@t3")?.confidence, "verified");
   assert.equal(r.decisions.get("@s4")?.confidence, "low_confidence");
   assert.equal(r.decisions.get("@m0")?.confidence, "skipped_zone");
-  assert.equal(r.decisions.get("@header")?.confidence, "skipped_zone");
+  assert.equal(r.decisions.get("@header")?.confidence, "verified");
   for (let i = 0; i < 8; i++)
     assert.equal(r.matched.get("@t" + i)?.key, "@t" + i);
   const a = await auditLocal(p, new AbortController().signal);
-  assert.equal(a.findings.length, 1);
+  assert.equal(a.findings.length, 2);
+  assert.deepEqual(
+    a.findings[1].details.map((i) => [i.property, i.expected, i.actual]),
+    [["行间距", "2", "4"]],
+  );
   const f = a.findings[0];
   assert(verified(f));
   assert.deepEqual(f.affectedRows, [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -247,7 +251,7 @@ test("表格空行保持原行号，不把后续行的差异前移", () => {
   assert(!r.matched.has("name2"));
   assert.equal(r.matched.get("name3")?.key, "name3");
   assert.deepEqual(
-    r.findings.map((f) => f.affectedRows),
+    r.findings.filter((f) => f.affectedRows).map((f) => f.affectedRows),
     [[1, 2, 4, 5, 6, 7]],
   );
 });
@@ -258,11 +262,124 @@ test("相同槽位有不同受影响行集合时，保留独立的示例与行�
     if (["@t0", "@t1", "@t2"].includes(b.key)) b.color = "#050b27";
   const r = measureLocal(pair(d, a));
   assert.deepEqual(
-    r.findings.map((f) => f.affectedRows),
+    r.findings.filter((f) => f.affectedRows).map((f) => f.affectedRows),
     [
       [1, 2, 3, 4, 5, 6, 7, 8],
       [4, 5, 6, 7, 8],
     ],
   );
   assert.equal(r.findings[1].bounds?.actual.key, "@t3");
+});
+
+test("导航换序与正文切换时，按唯一标签找回整枚图标与文字，工具栏数量仅提示", async () => {
+  const d = grid(false),
+    a = grid(true);
+  for (const c of [d, a]) {
+    const live = c === a;
+    const labels = live
+      ? ["North", "South", "West", "East"]
+      : ["East", "North", "West", "South"];
+    for (const [i, label] of labels.entries()) {
+      const y = 90 + 45 * i + (live ? 20 : 0);
+      c.boxes.push(
+        {
+          ...word(label + live, 25, y, label),
+          width: 48,
+          lineHeight: live && label === "North" ? 24 : 18,
+        },
+        frame("glyph" + label + live, 4, y, 16, 16, { kind: "icon" }),
+      );
+      // Nested vector paths should not multiply the number of landmarks.
+      if (!live)
+        for (let j = 0; j < 6; j++)
+          c.boxes.push(
+            frame("part" + j + label, 6, y + 3, 11, 11, { kind: "icon" }),
+          );
+    }
+    for (let i = 0; i < (live ? 4 : 5); i++)
+      c.boxes.push(
+        frame("tool" + i, c.width - 40 * i - 38, 20, 18, 18, { kind: "icon" }),
+      );
+  }
+  const m = measureLocal(pair(d, a));
+  assert.equal(m.matched.get("Northfalse")?.key, "Northtrue");
+  assert.equal(m.matched.get("glyphEastfalse")?.key, "glyphEasttrue");
+  assert.equal(m.coverage.text, 4);
+  assert.equal(m.decisions.get("@m0")?.confidence, "skipped_zone");
+  assert(
+    m.findings.some(
+      (f) => f.title.includes("5") && f.title.includes("4") && !verified(f),
+    ),
+  );
+  assert(
+    m.findings.some(
+      (f) =>
+        f.bounds?.design.key === "Northfalse" &&
+        f.details.length === 1 &&
+        f.details[0].property === "lineHeight",
+    ),
+  );
+});
+test("重复行聚合保留全部实测框用于原位定位，不只保留首行", () => {
+  const r = measureLocal(pair(grid(false), grid(true)));
+  const group = r.findings.find((f) => f.affectedRows?.length === 8)!;
+  assert.deepEqual(
+    group.targets?.map((b) => b.y),
+    Array.from({ length: 8 }, (_, i) => 102 + i * 64),
+  );
+});
+test("同名锚点容忍插入、横移，同行两侧图标按相对位置核对，重名不猜", () => {
+  const d = grid(false),
+    a = grid(true);
+  for (const c of [d, a]) {
+    const live = c === a;
+    const x = live ? 42 : 16,
+      y = live ? 272 : 128;
+    c.boxes.push(
+      { ...word("unique" + live, x, y, live ? "A B" : "AB"), width: 22 },
+      frame("peer" + live, x + 26, y, 16, 16, { kind: "image" }),
+      { ...word("dup" + live, 16, 400, "重复"), width: 30 },
+      { ...word("dupB" + live, 16, 458, "重复"), width: 30 },
+    );
+  }
+  const r = measureLocal(pair(d, a));
+  assert.equal(r.matched.get("uniquefalse")?.key, "uniquetrue");
+  assert.equal(r.matched.get("peerfalse")?.key, "peertrue");
+  assert(!r.matched.has("dupfalse"));
+});
+test("等宽不同高度的多栏页面，顶栏与底部栏独立，动态正文单独跳过", () => {
+  const d = grid(false),
+    a = grid(true);
+  for (const c of [d, a]) {
+    c.width = 1000;
+    c.height = c === d ? 680 : 823;
+    c.boxes.find((b) => b.key === "work")!.width = 650;
+    c.boxes.find((b) => b.key === "@header")!.width = 650;
+    for (const b of c.boxes)
+      if (["rail", "list", "work"].includes(b.key)) b.height = c.height;
+    c.boxes.push(
+      frame("footer" + c.height, 350, c.height - 90, 650, 90, {
+        background: "#ffffff",
+      }),
+      frame("bottom" + c.height, 944, c.height - 40, 32, 30, {
+        role: "按钮",
+        radius: c === d ? 8 : 4,
+        background: "#eeeeee",
+      }),
+      word("top" + c.height, 384, 15, "常用工具"),
+    );
+  }
+  const r = measureLocal(pair(d, a));
+  assert.equal(r.matched.get("bottom680")?.key, "bottom823");
+  assert(
+    r.findings.some((f) =>
+      f.details.some(
+        (i) =>
+          i.property === "radius" && i.expected === "8" && i.actual === "4",
+      ),
+    ),
+  );
+  assert.equal(r.matched.get("top680")?.key, "top823");
+  assert.equal(r.decisions.get("footer680")?.confidence, "verified");
+  assert.equal(r.decisions.get("@m0")?.confidence, "skipped_zone");
 });

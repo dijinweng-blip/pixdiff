@@ -1,4 +1,4 @@
-import { layoutPlan, type Decision, type Notice } from "./layout";
+import { desktopPair, layoutPlan, type Decision, type Notice } from "./layout";
 import {
   paintIndex,
   labelIn,
@@ -41,6 +41,7 @@ export type Box = Record<"x" | "y" | "width" | "height", number> &
     role?: string;
     parent?: string;
     selector?: string;
+    endSelector?: string;
     ignored?: boolean;
   };
 export type Capture = {
@@ -120,7 +121,11 @@ export function parseCapture(input: unknown): Capture {
       height: b.height / scale,
       ignored: !!b.ignored,
       selector:
-        typeof b.selector === "string" ? b.selector.slice(0, 160) : undefined,
+        typeof b.selector === "string"
+          ? b.selector.length <= 1024
+            ? b.selector
+            : undefined
+          : undefined,
     };
     if (b.kind && ["icon", "text", "container", "image"].includes(b.kind))
       clean.kind = b.kind;
@@ -231,6 +236,14 @@ export function viewportNote(d: Size, a: Size) {
   );
 }
 export function overlapHeight(d: Size, a: Size) {
+  if (
+    Math.abs(d.width - a.width) < 1 &&
+    d.height !== a.height &&
+    "boxes" in d &&
+    "boxes" in a &&
+    desktopPair(d as Capture, a as Capture)
+  )
+    return Infinity;
   return !longPair(d, a) &&
     !sameTail(d, a) &&
     Math.abs(d.width - a.width) < 1 &&
@@ -463,6 +476,7 @@ export function inspect(
   matched?: Map<string, Box>,
   decisions = new Map<string, Decision>(),
   notes: Notice[] = [],
+  checks: import("./landmarks").StructureCheck[] = [],
 ): Pair {
   const issues: Issue[] = [];
   const frozen = new Set(skip);
@@ -500,6 +514,7 @@ export function inspect(
       );
   if (plan) {
     notes.push(...plan.notes);
+    checks.push(...plan.checks);
     for (const [key, decision] of plan.decisions) {
       decisions.set(key, decision);
       if (
@@ -587,7 +602,13 @@ export function inspect(
     const screen = !design.tiles && !actual.tiles;
     const l = screen && labelIn(box, design.boxes),
       r = screen && labelIn(match, actual.boxes);
-    if (l && r) {
+    if (
+      l &&
+      r &&
+      (l.text === r.text ||
+        (differentScript(l.text!, r.text!) &&
+          (isControl(box) || isControl(match) || !!box.background)))
+    ) {
       expected = withInsets(box, l);
       observed = withInsets(observed, r);
     }

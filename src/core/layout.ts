@@ -1,3 +1,4 @@
+import { anchorsIn, toolbars, type StructureCheck } from "./landmarks";
 import type { Box, Capture } from "./evidence";
 import { labelIn, differentScript } from "./paint";
 import { compact, midX, midY } from "./text-pairs";
@@ -17,8 +18,13 @@ export type Decision = {
   slot?: Slot;
   fluid?: boolean;
   textChecked?: boolean;
+  caption?: string;
 };
-export type Plan = { decisions: Map<string, Decision>; notes: Notice[] };
+export type Plan = {
+  decisions: Map<string, Decision>;
+  notes: Notice[];
+  checks: StructureCheck[];
+};
 const area = (b: Frame) => b.width * b.height;
 const inside = (b: Frame, r: Frame) =>
   midX(b) >= r.x &&
@@ -81,6 +87,83 @@ function header(all: Box[], z: Frame) {
         a.height - b.height,
     )[0];
 }
+function footer(all: Box[], z: Frame) {
+  const gap = (b: Box) => Math.abs(z.y + z.height - b.y - b.height);
+  return all
+    .filter(
+      (b) =>
+        b.kind === "container" &&
+        b.width >= z.width * 0.88 &&
+        Math.abs(b.x - z.x) < 12 &&
+        gap(b) <= 12 &&
+        b.height >= 28 &&
+        b.height <= Math.min(240, z.height * 0.32),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.role === "页脚") - Number(a.role === "页脚") ||
+        Number(!!b.background) - Number(!!a.background) ||
+        gap(a) - gap(b) ||
+        b.height - a.height,
+    )[0];
+}
+export function desktopPair(d: Capture, a: Capture) {
+  return (
+    !d.tiles &&
+    !a.tiles &&
+    !d.segment &&
+    !a.segment &&
+    columns(d).length > 1 &&
+    columns(a).length > 1
+  );
+}
+function partitions(
+  left: Frame,
+  right: Frame,
+  design: Box[],
+  actual: Box[],
+  zone: string,
+  multi: boolean,
+) {
+  const bands: {
+    l: Frame;
+    r: Frame;
+    D: Box[];
+    A: Box[];
+    name: string;
+    edge?: string;
+  }[] = [];
+  let D = design,
+    A = actual;
+  for (const [label, find] of [
+    ["页头", header],
+    ["底部栏", footer],
+  ] as const) {
+    if (!multi) break;
+    const l = find(D, left),
+      r = find(A, right);
+    if (
+      !l ||
+      !r ||
+      Math.max(l.height, r.height) > Math.min(l.height, r.height) * 1.45
+    )
+      continue;
+    const contains = (b: Box, f: Box) =>
+      inside(b, f) && b.height <= f.height + 2;
+    bands.push({
+      l,
+      r,
+      D: D.filter((b) => contains(b, l)),
+      A: A.filter((b) => contains(b, r)),
+      name: zone + " · " + label,
+      edge: label,
+    });
+    D = D.filter((b) => !contains(b, l));
+    A = A.filter((b) => !contains(b, r));
+  }
+  bands.push({ l: left, r: right, D, A, name: zone });
+  return bands;
+}
 function landmark(b: Box) {
   return (
     b.kind === "text" ||
@@ -98,6 +181,12 @@ function score(b: Box, v: Box, d: Frame, a: Frame) {
     dy = b.y - d.y,
     ry = v.y - a.y;
   const height = Math.abs(b.height - v.height);
+  const db = d.height - dy - b.height,
+    rb = a.height - ry - v.height;
+  const deltaY =
+    midY(b) - d.y >= d.height * 0.65 && midY(v) - a.y >= a.height * 0.65
+      ? Math.min(Math.abs(dy - ry), Math.abs(db - rb))
+      : Math.abs(dy - ry);
   const wide = b.width >= d.width * 0.83;
   if (wide !== v.width >= a.width * 0.83) return Infinity;
   const gap = wide
@@ -110,7 +199,7 @@ function score(b: Box, v: Box, d: Frame, a: Frame) {
   const text = b.kind === "text",
     same = text && b.text && v.text && compact(b.text) === compact(v.text);
   if (text && !same) return Infinity;
-  if (gap > (same ? 18 : wide ? 12 : 5) || Math.abs(dy - ry) > (same ? 12 : 5))
+  if (gap > (same ? 18 : wide ? 12 : 5) || deltaY > (same ? 12 : 5))
     return Infinity;
   const width = Math.abs(b.width - v.width);
   if (
@@ -127,7 +216,7 @@ function score(b: Box, v: Box, d: Frame, a: Frame) {
     !b.role
   )
     return Infinity;
-  return gap + Math.abs(dy - ry) + height * 0.5 + (wide ? 0 : width * 0.2);
+  return gap + deltaY + height * 0.5 + (wide ? 0 : width * 0.2);
 }
 function localMatch(b: Box, candidates: Box[], d: Frame, a: Frame) {
   const options = candidates
@@ -155,6 +244,7 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
   const main = zones.reduce((best, b) => (area(b) > area(best) ? b : best));
   const decisions = new Map<string, Decision>(),
     notes: Notice[] = [];
+  const checks: StructureCheck[] = [];
   const claimed = new Set<Frame>();
   for (const [index, l] of zones.entries()) {
     const name = multi
@@ -191,129 +281,197 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
     }
     claimed.add(r);
     const A = inZone(a, r);
-    const { pairs, locked, used } = repetition(D, A, l, r, name);
-    if (!multi && !locked.size && !used.size) return;
-    const matched = new Map<Box, Decision>();
-    for (const [b, { target, slot }] of pairs)
-      matched.set(b, { target, slot, zone: name, confidence: "verified" });
-    const top = header(D, l),
-      bar = header(A, r);
-    if (
-      top &&
-      bar &&
-      !locked.has(top) &&
-      !used.has(bar) &&
-      Math.abs(top.height - bar.height) <= top.height * 0.35
-    ) {
-      matched.set(top, {
-        zone: name + " · 页头",
-        confidence: "verified",
-        target: bar,
-        fluid: true,
-      });
-      used.add(bar);
+    const bars = multi && l === main ? toolbars(D, A, l, r) : [];
+    checks.push(...bars);
+    const inTools = (b: Box) =>
+      b.kind === "icon" && bars.some((c) => inside(b, c.design));
+    const parts = partitions(l, r, D, A, name, multi);
+    for (const part of parts) {
+      const {
+        l: zone,
+        r: live,
+        D: layers,
+        A: nodes,
+        name: partName,
+        edge,
+      } = part;
+      matchZone(zone, live, layers, nodes, partName, edge);
     }
-    const candidates = A.filter((v) => !used.has(v));
-    // Label-driven fills can change width across locales. Verify their
-    // relative padding and typography, not the translated string.
-    for (const b of D.filter((b) => b.background && !locked.has(b))) {
-      const w = labelIn(b, D);
-      if (!w || locked.has(w) || matched.has(b) || matched.has(w)) continue;
-      const options = candidates.filter(
-        (v) =>
-          v.background &&
-          Math.abs(v.x - r.x - (b.x - l.x)) <= 4 &&
-          Math.abs(v.y - r.y - (b.y - l.y)) <= 4 &&
-          Math.abs(b.height - v.height) <= 5 &&
-          labelIn(v, A),
-      );
-      if (options.length !== 1) continue;
-      const v = options[0],
-        t = labelIn(v, A)!;
-      if (
-        !used.has(v) &&
-        !used.has(t) &&
-        (w.text === t.text || differentScript(w.text!, t.text!))
-      ) {
+    function matchZone(
+      l: Frame,
+      r: Frame,
+      D: Box[],
+      A: Box[],
+      name: string,
+      edge?: string,
+    ) {
+      const { pairs, locked, used, spacing } = repetition(D, A, l, r, name);
+      if (!multi && !locked.size && !used.size) return;
+      const matched = new Map<Box, Decision>();
+      for (const [b, { target, slot }] of pairs)
+        matched.set(b, { target, slot, zone: name, confidence: "verified" });
+      const {
+        pairs: nav,
+        captions,
+        ambiguous,
+      } = anchorsIn(D, A, l, r, locked, used);
+      for (const [b, target] of nav) {
         matched.set(b, {
           confidence: "verified",
           zone: name,
-          target: v,
-          fluid: true,
+          target,
+          fluid: b.kind === "text",
+          caption: captions.get(b),
         });
-        matched.set(w, {
-          confidence: "verified",
+        used.add(target);
+      }
+      if (edge) {
+        matched.set(l as Box, {
           zone: name,
-          target: t,
+          confidence: "verified",
+          target: r as Box,
           fluid: true,
         });
-        used.add(v);
-        used.add(t);
+        used.add(r as Box);
+      }
+      const candidates = A.filter((v) => !used.has(v));
+      // Label-driven fills can change width across locales. Verify their
+      // relative padding and typography, not the translated string.
+      for (const b of D.filter((b) => b.background && !locked.has(b))) {
+        const w = labelIn(b, D);
+        if (
+          !w ||
+          ambiguous.has(w) ||
+          locked.has(w) ||
+          matched.has(b) ||
+          matched.has(w)
+        )
+          continue;
+        const options = candidates.filter(
+          (v) =>
+            v.background &&
+            Math.abs(v.x - r.x - (b.x - l.x)) <= 4 &&
+            Math.abs(v.y - r.y - (b.y - l.y)) <= 4 &&
+            Math.abs(b.height - v.height) <= 5 &&
+            labelIn(v, A),
+        );
+        if (options.length !== 1) continue;
+        const v = options[0],
+          t = labelIn(v, A)!;
+        if (
+          !used.has(v) &&
+          !used.has(t) &&
+          (w.text === t.text || differentScript(w.text!, t.text!))
+        ) {
+          matched.set(b, {
+            confidence: "verified",
+            zone: name,
+            target: v,
+            fluid: true,
+          });
+          matched.set(w, {
+            confidence: "verified",
+            zone: name,
+            target: t,
+            fluid: true,
+          });
+          used.add(v);
+          used.add(t);
+        }
+      }
+      const proposals = new Map<Box, Box[]>();
+      for (const b of D) {
+        if (locked.has(b) || ambiguous.has(b) || matched.has(b) || inTools(b))
+          continue;
+        // Unanchored glyphs next to different labels are not equivalent by geometry.
+        if (
+          (b.kind === "icon" || b.kind === "image") &&
+          D.some(
+            (w) =>
+              w.text &&
+              Math.abs(midY(b) - midY(w)) < 5 &&
+              Math.abs(w.x - b.x - b.width) < 24,
+          )
+        )
+          continue;
+        const v = localMatch(b, candidates, l, r);
+        if (v && !used.has(v))
+          proposals.set(v, [...(proposals.get(v) ?? []), b]);
+      }
+      for (const [v, choices] of proposals) {
+        const painted = choices.filter(
+          (b) => b.background || b.borderWidth || b.radius,
+        );
+        const b =
+          choices.length === 1
+            ? choices[0]
+            : painted.length === 1
+              ? painted[0]
+              : undefined;
+        if (b)
+          matched.set(b, {
+            target: v,
+            confidence: "verified",
+            zone: name,
+            fluid: b.width >= l.width * 0.83,
+          });
+      }
+      // Count each icon once even when Sketch exposes every vector path.
+      const anchors = D.filter(
+        (b) =>
+          landmark(b) &&
+          !inTools(b) &&
+          !(
+            b.kind === "icon" &&
+            !nav.has(b) &&
+            D.some(
+              (k) =>
+                k !== b &&
+                k.kind === "icon" &&
+                inside(b, k) &&
+                (area(k) > area(b) ||
+                  (area(k) === area(b) && (nav.has(k) || k.key < b.key))),
+            )
+          ),
+      );
+      if (edge) anchors.push(l as Box);
+      // A recognised toolbar contributes one structural anchor, never individual icon matches.
+      const groups = edge
+        ? bars.filter((b) => inside(b.design, l) && inside(b.actual, r)).length
+        : 0;
+      const hits = anchors.filter((b) => matched.has(b)).length + groups;
+      const count = anchors.length + groups;
+      const skip = count >= 4 && hits / count < 0.25;
+      const missing = count - hits;
+      if (!skip) checks.push(...spacing);
+      if (skip)
+        notes.push({
+          zone: name,
+          confidence: "skipped_zone",
+          count,
+          reason:
+            (parts.length > 1 && !edge ? "中间内容 · " : "") +
+            "页面状态或内容差异过大，已跳过自动比对（结构匹配 " +
+            hits +
+            "/" +
+            count +
+            "）",
+        });
+      else if (missing)
+        notes.push({
+          zone: name,
+          confidence: "low_confidence",
+          count: missing,
+          reason: "缺少唯一对应的控件或文字槽位，未核对",
+        });
+      for (const b of D) {
+        const choice = matched.get(b);
+        const result: Decision = skip
+          ? { confidence: "skipped_zone", zone: name }
+          : (choice ?? { confidence: "low_confidence", zone: name });
+        decisions.set(b.key, result);
       }
     }
-    const proposals = new Map<Box, Box[]>();
-    for (const b of D) {
-      if (locked.has(b) || matched.has(b)) continue;
-      const inBar =
-        top && bar && b !== top && inside(b, top) && b.height <= top.height;
-      const v = inBar
-        ? localMatch(
-            b,
-            candidates.filter((v) => inside(v, bar)),
-            top,
-            bar,
-          )
-        : localMatch(b, candidates, l, r);
-      if (v && !used.has(v)) proposals.set(v, [...(proposals.get(v) ?? []), b]);
-    }
-    for (const [v, choices] of proposals) {
-      const painted = choices.filter(
-        (b) => b.background || b.borderWidth || b.radius,
-      );
-      const b =
-        choices.length === 1
-          ? choices[0]
-          : painted.length === 1
-            ? painted[0]
-            : undefined;
-      if (b)
-        matched.set(b, {
-          target: v,
-          confidence: "verified",
-          zone: name,
-          fluid: b.width >= l.width * 0.83,
-        });
-    }
-    const anchors = D.filter(landmark);
-    const hits = anchors.filter((b) => matched.has(b)).length;
-    const skip = anchors.length >= 4 && hits / anchors.length < 0.25;
-    const missing = anchors.length - hits;
-    if (skip)
-      notes.push({
-        zone: name,
-        confidence: "skipped_zone",
-        count: anchors.length,
-        reason:
-          "页面状态或内容差异过大，已跳过自动比对（结构匹配 " +
-          hits +
-          "/" +
-          anchors.length +
-          "）",
-      });
-    else if (missing)
-      notes.push({
-        zone: name,
-        confidence: "low_confidence",
-        count: missing,
-        reason: "缺少唯一对应的控件或文字槽位，未核对",
-      });
-    for (const b of D) {
-      const choice = matched.get(b);
-      const result: Decision = skip
-        ? { confidence: "skipped_zone", zone: name }
-        : (choice ?? { confidence: "low_confidence", zone: name });
-      decisions.set(b.key, result);
-    }
   }
-  return { decisions, notes };
+  return decisions.size ? { decisions, notes, checks } : undefined;
 }

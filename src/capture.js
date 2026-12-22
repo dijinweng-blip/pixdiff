@@ -10,6 +10,26 @@ function measure() {
   // IDs exist only in Chrome's isolated world. Ordinals alone shift when a carousel inserts a slide.
   const ids = (window.__sketchMeasureIds ??= { nodes: new WeakMap(), next: 0 });
   const identities = [];
+  // Only viewport captures need live tracking. Cache paths per parent to
+  // avoid rescanning large lists, keeping all references in the isolated world.
+  const paths = new Map([[document.body, "body"]]);
+  function path(el) {
+    if (paths.has(el)) return paths.get(el);
+    const parent = el.parentElement;
+    if (!parent) return "";
+    const base = path(parent);
+    if (!base) return "";
+    let i = 0;
+    for (const child of parent.children)
+      paths.set(child, base + ">:nth-child(" + ++i + ")");
+    return paths.get(el);
+  }
+  const live =
+    window.__qaViewport &&
+    (window.__qaLive ??= {
+      id: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+      nodes: new Map(),
+    });
   // Items scrolled under a chat header can still intersect the window.
   // Exclude fully clipped rows without shrinking partial rows' measured sizes.
   const clips = new Map();
@@ -199,6 +219,14 @@ function measure() {
     )
       item.carousel = true;
     if (!ids.nodes.has(el)) ids.nodes.set(el, ++ids.next);
+    if (live) {
+      const selector = path(el);
+      if (selector && selector.length <= 1024) {
+        item.selector = selector;
+        if (!live.nodes.has(selector))
+          live.nodes.set(selector, { ref: new WeakRef(el), text: item.text });
+      }
+    }
     identities.push(ids.nodes.get(el));
     boxes.push(item);
     if (boxes.length > 10000) throw Error("页面过大，请按模块采集");
@@ -208,6 +236,7 @@ function measure() {
     width: innerWidth,
     height: innerHeight,
     identities,
+    liveId: live?.id,
     stamp: [
       performance.timeOrigin,
       scrollX,
@@ -296,7 +325,7 @@ export async function snapshot(tab, stitching = false) {
   bitmap.close();
   if (delta > 2) throw Error("视口变化，请重试");
   const shot = {
-    version: crypto.randomUUID(),
+    version: before.liveId ?? crypto.randomUUID(),
     image: uri,
     scale,
     width,
@@ -320,6 +349,7 @@ function pane(action, offset = 0, designHeight = 0, imageWidth = 0) {
     if (!rootNode) throw Error("页面尚未加载完成");
     delete window.__qaPane;
     delete window.__qaViewport;
+    delete window.__qaLive;
     const viewport = () => {
       window.__qaViewport = { left: scrollX, top: scrollY };
       return { viewport: true };

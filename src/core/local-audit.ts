@@ -346,6 +346,7 @@ export async function auditLocal(
       )
         hidden.add(f);
     }
+    const caption = decisions.get(b.key)?.caption;
     const label = words
       ? "状态/轮播差异 · " +
         words[0].text!.slice(0, 26) +
@@ -353,7 +354,10 @@ export async function auditLocal(
         words[1].text!.slice(0, 26)
       : row
         ? "图标组 · " + row[0].length + " 个 → " + row[1].length + " 个"
-        : (b.kind === "icon" ? "图标" : "图片") + " · " + diff;
+        : (caption ? "「" + caption + "」旁" : "") +
+          (b.kind === "icon" ? "图标" : "图片") +
+          " · " +
+          diff;
     changes.push({
       id: "region:" + b.key,
       title: label,

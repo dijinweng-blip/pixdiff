@@ -40,6 +40,7 @@ export function measureLocal(
         b.y + b.height > 0,
     ),
   });
+  const checks: import("./landmarks").StructureCheck[] = [];
   const { issues, design: prepared } = inspect(
     page,
     visible(design),
@@ -48,6 +49,7 @@ export function measureLocal(
     matched,
     decisions,
     notices,
+    checks,
   );
   if (!allowRegions && !notices.length && !issues.some((i) => i.status >= 2))
     throw Error("未找到可靠的图层与 DOM 配对，请使用 AI 视觉深度复核");
@@ -65,6 +67,32 @@ export function measureLocal(
       (2 * c.height),
   });
   const result: Finding[] = [];
+  const structural = checks.map(
+    ({ design: b, actual: v, title, advice, metric }): Finding => ({
+      id: "structure:" + b.key,
+      confidence: metric ? "verified" : "low_confidence",
+      title,
+      advice,
+      bounds: { design: b, actual: v },
+      left: center(design, b),
+      right: center(actual, v),
+      details: metric
+        ? [
+            {
+              id: "spacing:" + b.key,
+              key: b.key,
+              property: metric.property,
+              expected: String(metric.expected),
+              actual: String(metric.actual),
+              x: v.x,
+              y: v.y,
+              status: 3,
+              advice,
+            },
+          ]
+        : [],
+    }),
+  );
   const coverage: import("./coverage").Coverage = {
     total: design.boxes.filter(
       (b) => b.kind === "text" || (b.fontSize != null && !!b.text),
@@ -95,13 +123,17 @@ export function measureLocal(
     );
     const name =
       box.fontSize != null ? "文字" : box.background ? "色块" : "控件";
+    const decisionZone = decisions.get(box.key)?.zone;
     result.push({
-      id: "local:" + box.key,
+      id:
+        decisionZone?.endsWith("底部栏") || decisionZone?.endsWith("页头")
+          ? "shell:" + box.key
+          : "local:" + box.key,
       confidence: "verified",
       title:
-        name +
-        " " +
-        (index + 1) +
+        (decisionZone?.endsWith("底部栏") || decisionZone?.endsWith("页头")
+          ? decisionZone + (box.text ? "「" + box.text.slice(0, 16) + "」" : "")
+          : name + " " + (index + 1)) +
         " · " +
         details.map((i) => labels[i.property]).join("、"),
       advice:
@@ -120,7 +152,7 @@ export function measureLocal(
     });
   }
   return {
-    findings: aggregateSlots(result, decisions),
+    findings: aggregateSlots(result, decisions).concat(structural),
     matched,
     coverage,
     prepared,
@@ -142,6 +174,7 @@ function aggregateSlots(items: Finding[], decisions: Map<string, Decision>) {
       sample: Finding;
       detail: Issue;
       rows: number[];
+      targets: Box[];
     }
   >();
   for (const item of items.sort((a, b) => a.left.y - b.left.y)) {
@@ -165,20 +198,30 @@ function aggregateSlots(items: Finding[], decisions: Map<string, Decision>) {
           sample: item,
           detail,
           rows: [],
+          targets: [],
         };
         byDelta.set(key, entry);
       }
       entry.rows.push(slot.row);
+      entry.targets.push(item.bounds!.actual);
     }
   }
   const combined = new Map<string, Finding>();
-  for (const { group, label, sample, detail, rows } of byDelta.values()) {
+  for (const {
+    group,
+    label,
+    sample,
+    detail,
+    rows,
+    targets,
+  } of byDelta.values()) {
     const key = JSON.stringify([group, rows]);
     const f = combined.get(key) ?? {
       ...sample,
       id: "slot:" + key,
       title: label,
       affectedRows: rows,
+      targets,
       details: [],
       advice: "",
     };

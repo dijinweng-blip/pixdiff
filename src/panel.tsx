@@ -109,10 +109,13 @@ function App() {
                 r.delta,
             );
             return {
-              f,
+              f: !verified(f) && !f.state ? { ...f, priority: "待确认" } : f,
               rows,
               mark: {
                 title: f.title,
+                pending: !verified(f),
+                selector: "selector" in b ? b.selector : undefined,
+                endSelector: "endSelector" in b ? b.endSelector : undefined,
                 box: { x: b.x, y: b.y, width: b.width, height: b.height },
                 detail: lines.join("\n") || f.advice,
               },
@@ -225,7 +228,19 @@ function App() {
     }
     await paint(tab.id, {
       url: tab.url,
-      marks: show ? items.map((v) => v.mark) : [],
+      version: rec?.actual.version,
+      marks: show
+        ? items.flatMap(({ f, mark }, i) =>
+            i === index && f.targets?.length
+              ? f.targets.map(({ x, y, width, height, selector }) => ({
+                  ...mark,
+                  group: i,
+                  selector,
+                  box: { x, y, width, height },
+                }))
+              : [mark],
+          )
+        : [],
       select: index,
       options: opts,
     });
@@ -487,7 +502,7 @@ function App() {
               )}
             </small>
             <nav>
-              {["全部", "P0", "P1", "P2", "轮播"].map((k) => (
+              {["全部", "P0", "P1", "P2", "待确认", "轮播"].map((k) => (
                 <button
                   key={k}
                   disabled={!!busy}
@@ -507,23 +522,6 @@ function App() {
               ))}
             </nav>
             <div className="issues" key={filter}>
-              {!!done.coverage?.notices?.length && (
-                <details className="confidence">
-                  <summary>
-                    已跳过{" "}
-                    {
-                      done.coverage.notices.filter(
-                        (n) => n.confidence === "skipped_zone",
-                      ).length
-                    }{" "}
-                    个分区 · 未核对提示
-                  </summary>
-                  {noticeLines(done.coverage).map((line, i) => (
-                    <small key={i}>{line}</small>
-                  ))}
-                  <small>{reviewHint}</small>
-                </details>
-              )}
               {!shown.length && (
                 <div className="blank">
                   <Check />
@@ -551,10 +549,7 @@ function App() {
                 >
                   <em data-level={f.priority}>{f.priority}</em>
                   <span>
-                    <b>
-                      {verified(f) || f.state ? "" : "待确认 · "}
-                      {f.title}
-                    </b>
+                    <b>{f.title}</b>
                     {rows.length ? (
                       rows
                         .slice(0, selected === i ? undefined : 1)
@@ -574,6 +569,23 @@ function App() {
                   <ChevronRight />
                 </button>
               ))}
+              {!!done.coverage?.notices?.length && (
+                <details className="confidence">
+                  <summary>
+                    已跳过{" "}
+                    {
+                      done.coverage.notices.filter(
+                        (n) => n.confidence === "skipped_zone",
+                      ).length
+                    }{" "}
+                    个分区 · 未核对提示
+                  </summary>
+                  {noticeLines(done.coverage).map((line, i) => (
+                    <small key={i}>{line}</small>
+                  ))}
+                  <small>{reviewHint}</small>
+                </details>
+              )}
             </div>
           </>
         ) : (

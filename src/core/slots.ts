@@ -1,3 +1,4 @@
+import type { StructureCheck } from "./landmarks";
 import type { Box } from "./evidence";
 import { midX, midY } from "./text-pairs";
 
@@ -145,6 +146,7 @@ export function repetition(
   const used = new Set<Box>(),
     locked = new Set<Box>();
   const pairs = new Map<Box, { target: Box; slot: Slot }>();
+  const spacing: StructureCheck[] = [];
   const candidates = runs(right, a);
   for (const [i, l] of runs(left, d).entries()) {
     if (l.rows.some((row) => row.words.some((b) => locked.has(b)))) continue;
@@ -168,6 +170,7 @@ export function repetition(
     r.rows.forEach((row) => row.words.forEach((b) => used.add(b)));
     const L = slots(l),
       R = slots(r);
+    const prior = pairs.size;
     const ranked = L.map((col) =>
       R.map((other) => {
         const dx = Math.min(
@@ -226,6 +229,46 @@ export function repetition(
           });
       }
     }
+    // Check actual neighbouring row frames only. Do not infer a gap from
+    // synthetic frames used to bridge missing wrappers or changing baselines.
+    const gap = (run: Run) => {
+      const [one, two, three] = run.rows.map((row) => row.frame);
+      if (
+        ![one, two, three].every((f) => "key" in f) ||
+        Math.abs(one.height - two.height) > 0.5 ||
+        Math.abs(two.y - one.y - run.pitch) > 0.5 ||
+        Math.abs(three.y - two.y - run.pitch) > 0.5
+      )
+        return;
+      const value = two.y - one.y - one.height;
+      if (value < 0 || value > run.height * 0.4) return;
+      return {
+        value,
+        frame: {
+          ...one,
+          key: (one as Box).key,
+          endSelector: (two as Box).selector,
+          height: two.y + two.height - one.y,
+        },
+      };
+    };
+    const ld = gap(l),
+      ra = gap(r);
+    if (
+      pairs.size - prior >= 6 &&
+      ld &&
+      ra &&
+      Math.abs(ld.value - ra.value) >= 1.5 &&
+      Math.abs(l.height - r.height) < 1
+    ) {
+      spacing.push({
+        design: ld.frame,
+        actual: ra.frame,
+        title: "列表 · 相邻行间距",
+        advice: "已核对连续三行外框，检查相邻行之间的留白。",
+        metric: { property: "行间距", expected: ld.value, actual: ra.value },
+      });
+    }
   }
-  return { pairs, locked, used };
+  return { pairs, locked, used, spacing };
 }

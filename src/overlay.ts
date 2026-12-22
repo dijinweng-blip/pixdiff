@@ -1,6 +1,10 @@
 import type { Box } from "./core/evidence";
 import type { Tile } from "./core/tiles";
 export type Mark = {
+  selector?: string;
+  endSelector?: string;
+  pending?: boolean;
+  group?: number;
   box: Pick<Box, "x" | "y" | "width" | "height">;
   title: string;
   detail: string;
@@ -14,6 +18,7 @@ export type Options = {
 };
 type Action = {
   clear?: boolean;
+  version?: string;
   marks?: Mark[];
   select?: number;
   options?: Options;
@@ -34,6 +39,10 @@ function overlay(a: Action) {
   const w = window as Window & {
     __webQA?: State;
     __qaPane?: HTMLElement;
+    __qaLive?: {
+      id: string;
+      nodes: Map<string, { ref: WeakRef<Element>; text?: string }>;
+    };
     __qaViewport?: { left: number; top: number };
   };
   if (a.clear) {
@@ -67,6 +76,8 @@ function overlay(a: Action) {
     shadow,
     "display:none;position:absolute;max-width:min(305px,90vw);font:500 13px/1.55 system-ui;white-space:pre-line;overflow-wrap:anywhere;color:white;background:#111827f5;padding:9px 13px;border:1px solid #ffffff26;border-radius:9px;box-shadow:0 6px 22px #0003",
   );
+  let original: Mark[] = [],
+    version: string | undefined;
   let marks: Mark[] = [],
     chosen = -1,
     hover = -1,
@@ -89,6 +100,97 @@ function overlay(a: Action) {
       top: el.scrollTop - (w.__qaViewport?.top ?? 0),
     };
   }
+  // Isolated-world references survive inserted siblings. A positional path
+  // alone must not silently attach a historic mark to a replacement row.
+  function locate(selector?: string) {
+    if (!selector) return;
+    const visible = (el: Element) => {
+      if (
+        !el.isConnected ||
+        (el.checkVisibility &&
+          !el.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          }))
+      )
+        return false;
+      const style = getComputedStyle(el);
+      if (
+        style.visibility !== "visible" ||
+        style.opacity === "0" ||
+        style.display === "none"
+      )
+        return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    if (version && selector.startsWith("body>")) {
+      const source =
+        w.__qaLive?.id === version ? w.__qaLive.nodes.get(selector) : undefined;
+      const el = source?.ref.deref();
+      if (!el || !visible(el)) return;
+      if (
+        source?.text &&
+        source.text !==
+          Array.from(el.childNodes)
+            .filter((n) => n.nodeType === 3 && n.nodeValue?.trim())
+            .map((n) => n.nodeValue)
+            .join("")
+            .replace(/\s+/gu, " ")
+            .trim()
+      )
+        return;
+      return el;
+    }
+    let nodes;
+    try {
+      nodes = document.querySelectorAll(selector);
+    } catch {
+      return;
+    }
+    const valid = Array.from(nodes).filter(visible);
+    return valid.length === 1 ? valid[0] : undefined;
+  }
+  function follow(m: Mark, v: ReturnType<typeof pos>) {
+    const el = locate(m.selector);
+    if (!el) return m;
+    const r = el.getBoundingClientRect();
+    const end = m.endSelector
+      ? locate(m.endSelector)?.getBoundingClientRect()
+      : r;
+    if (!end) return m;
+    let left = Math.min(r.left, end.left),
+      top = Math.min(r.top, end.top);
+    let right = Math.max(r.left + r.width, end.left + end.width),
+      bottom = Math.max(r.top + r.height, end.top + end.height);
+    // A scrolled-out row still has a rect. Don't draw it over a fixed header.
+    for (
+      let p = el.parentElement;
+      p && p !== document.body;
+      p = p.parentElement
+    ) {
+      const css = getComputedStyle(p);
+      if (css.overflowX === "visible" && css.overflowY === "visible") continue;
+      const rect = p.getBoundingClientRect();
+      if (css.overflowX !== "visible" && p.clientWidth) {
+        left = Math.max(left, rect.left + p.clientLeft);
+        right = Math.min(right, rect.left + p.clientLeft + p.clientWidth);
+      }
+      if (css.overflowY !== "visible" && p.clientHeight) {
+        top = Math.max(top, rect.top + p.clientTop);
+        bottom = Math.min(bottom, rect.top + p.clientTop + p.clientHeight);
+      }
+    }
+    return {
+      ...m,
+      box: {
+        x: left - v.x + v.left,
+        y: top - v.y + v.top,
+        width: Math.max(0, right - left),
+        height: Math.max(0, bottom - top),
+      },
+    };
+  }
   function refresh() {
     raf = 0;
     if (previous !== location.href) {
@@ -103,13 +205,26 @@ function overlay(a: Action) {
       height: v.height + "px",
     });
     stage.style.transform = "translate(" + -v.left + "px," + -v.top + "px)";
+    marks = original.map((m) => follow(m, v));
     const idx = hover >= 0 ? hover : chosen,
       m = marks[idx];
-    for (let i = 0; i < layer.children.length; i++)
-      (layer.children[i] as HTMLElement).style.opacity =
-        idx < 0 || i === idx ? "1" : ".06";
+    for (let i = 0; i < marks.length; i++) {
+      const b = marks[i].box;
+      const focused =
+        idx < 0 ||
+        i === idx ||
+        (m?.group !== undefined && m.group === marks[i].group);
+      Object.assign((layer.children[i] as HTMLElement).style, {
+        display: b.width && b.height ? "block" : "none",
+        left: b.x + "px",
+        top: b.y + "px",
+        width: b.width + "px",
+        height: b.height + "px",
+        opacity: focused ? "1" : ".06",
+      });
+    }
     tip.style.display = "none";
-    if (!m) return;
+    if (!m || !m.box.width || !m.box.height) return;
     const { x, y, width, height } = m.box,
       top = y - v.top + v.y,
       left = x - v.left + v.x;
@@ -153,6 +268,8 @@ function overlay(a: Action) {
       area = Infinity;
     marks.forEach(({ box: b }, i) => {
       if (
+        b.width > 0 &&
+        b.height > 0 &&
         x >= b.x &&
         x <= b.x + b.width &&
         y >= b.y &&
@@ -169,6 +286,8 @@ function overlay(a: Action) {
     }
   }
   function destroy() {
+    observer.disconnect();
+    sizeObserver.disconnect();
     cancelAnimationFrame(raf);
     removeEventListener("scroll", schedule, true);
     removeEventListener("resize", schedule);
@@ -178,6 +297,16 @@ function overlay(a: Action) {
     host.remove();
     delete w.__webQA;
   }
+  const observer = new MutationObserver(schedule);
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["style", "class", "hidden", "open"],
+  });
+  const sizeObserver = new ResizeObserver(schedule);
+  sizeObserver.observe(document.body);
   const timer = setInterval(() => {
     if (location.href !== previous || !chrome.runtime?.id) destroy();
   }, 800);
@@ -218,30 +347,37 @@ function overlay(a: Action) {
     }
     if (value.marks) {
       layer.replaceChildren();
-      marks = value.marks;
+      original = value.marks;
+      version = value.version;
       hover = -1;
       chosen = -1;
-      for (const { box: b } of marks) {
+      sizeObserver.disconnect();
+      sizeObserver.observe(document.body);
+      for (const mark of original) {
+        const el = locate(mark.selector);
+        if (el) sizeObserver.observe(el);
         node(
           layer,
-          "position:absolute;outline:2px solid #ff4054;background:#ff40540a;border-radius:3px;left:" +
-            b.x +
-            "px;top:" +
-            b.y +
-            "px;width:" +
-            b.width +
-            "px;height:" +
-            b.height +
-            "px",
+          "position:absolute;border-radius:3px;transition:opacity .15s;" +
+            (mark.pending
+              ? "outline:2px dashed #ee9b21;background:#ee9b210a"
+              : "outline:2px solid #ff4054;background:#ff40540a"),
         );
       }
     }
     if (value.select !== undefined) {
       hover = -1;
       chosen = value.select;
-      const b = marks[chosen]?.box,
+      const el = locate(original[chosen]?.selector);
+      const b = original[chosen]?.box,
         v = pos();
-      if (b && w.__qaViewport)
+      if (el)
+        el.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+          inline: "nearest",
+        });
+      else if (b && w.__qaViewport)
         pane().scrollTo({ ...w.__qaViewport, behavior: "smooth" });
       else if (b)
         pane().scrollTo({
