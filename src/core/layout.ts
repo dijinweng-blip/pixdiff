@@ -23,10 +23,18 @@ export type Decision = {
   textChecked?: boolean;
   caption?: string;
 };
+export type ZonePlan = {
+  name: string;
+  design: Frame;
+  actual?: Frame;
+  skipped?: boolean;
+  reason?: string;
+};
 export type Plan = {
   decisions: Map<string, Decision>;
   notes: Notice[];
   checks: StructureCheck[];
+  zones: ZonePlan[];
 };
 const area = (b: Frame) => b.width * b.height;
 const inside = (b: Frame, r: Frame) =>
@@ -176,8 +184,15 @@ function landmark(b: Box) {
     b.role === "输入框"
   );
 }
+function sameKind(b: Box, v: Box) {
+  if (b.kind === v.kind) return true;
+  return (
+    (b.kind === "icon" || b.kind === "image") &&
+    (v.kind === "icon" || v.kind === "image")
+  );
+}
 function score(b: Box, v: Box, d: Frame, a: Frame) {
-  if (b.kind !== v.kind || (b.role && v.role && b.role !== v.role))
+  if (!sameKind(b, v) || (b.role && v.role && b.role !== v.role))
     return Infinity;
   const dx = b.x - d.x,
     rx = v.x - a.x,
@@ -202,12 +217,18 @@ function score(b: Box, v: Box, d: Frame, a: Frame) {
   const text = b.kind === "text",
     same = text && b.text && v.text && compact(b.text) === compact(v.text);
   if (text && !same) return Infinity;
-  if (gap > (same ? 18 : wide ? 12 : 5) || deltaY > (same ? 12 : 5))
+  if (gap > (same ? 20 : wide ? 14 : 12) || deltaY > (same ? 14 : 12))
     return Infinity;
   const width = Math.abs(b.width - v.width);
+  const ratio = Math.max(
+    b.width / v.width,
+    v.width / b.width,
+    b.height / v.height,
+    v.height / b.height,
+  );
   if (
-    height > Math.max(6, b.height * 0.3) ||
-    (!wide && !text && width > Math.max(4, b.width * 0.12))
+    (!wide && !text && (ratio > 1.85 || width > Math.max(12, b.width * 0.55) || height > Math.max(12, b.height * 0.55))) ||
+    ((wide || text) && height > Math.max(8, b.height * 0.45))
   )
     return Infinity;
   if (
@@ -248,6 +269,7 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
   const decisions = new Map<string, Decision>(),
     notes: Notice[] = [];
   const checks: StructureCheck[] = [];
+  const zonePlans: ZonePlan[] = [];
   const claimed = new Set<Frame>();
   for (const [index, l] of zones.entries()) {
     const name = multi
@@ -283,6 +305,12 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
         confidence: "skipped_zone",
         zone: name,
         count: D.length,
+        reason: "未找到结构对应的分区",
+      });
+      zonePlans.push({
+        name,
+        design: l,
+        skipped: true,
         reason: "未找到结构对应的分区",
       });
       D.forEach((b) =>
@@ -590,7 +618,7 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
                     b.height / v.height,
                     v.height / b.height,
                   );
-                  return yErr <= 10 && xErr <= 14 && sizeRatio <= 1.45;
+                  return yErr <= 12 && xErr <= 16 && sizeRatio <= 1.9;
                 })
                 .sort(
                   (u, w) =>
@@ -647,19 +675,27 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
       const count = anchors.length + groups;
       const skip = count >= 4 && hits / count < 0.25;
       const missing = count - hits;
+      const skipReason =
+        (parts.length > 1 && !edge ? "中间内容 · " : "") +
+        "页面状态或内容差异过大，已跳过自动比对（结构匹配 " +
+        hits +
+        "/" +
+        count +
+        "）";
+      zonePlans.push({
+        name,
+        design: l,
+        actual: r,
+        skipped: skip,
+        ...(skip ? { reason: skipReason } : {}),
+      });
       if (!skip) checks.push(...spacing);
       if (skip)
         notes.push({
           zone: name,
           confidence: "skipped_zone",
           count,
-          reason:
-            (parts.length > 1 && !edge ? "中间内容 · " : "") +
-            "页面状态或内容差异过大，已跳过自动比对（结构匹配 " +
-            hits +
-            "/" +
-            count +
-            "）",
+          reason: skipReason,
         });
       else if (missing)
         notes.push({
@@ -677,5 +713,5 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
       }
     }
   }
-  return decisions.size ? { decisions, notes, checks } : undefined;
+  return decisions.size ? { decisions, notes, checks, zones: zonePlans } : undefined;
 }

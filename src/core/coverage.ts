@@ -1,9 +1,29 @@
-import type { Capture } from "./evidence";
+import type { Box, Capture } from "./evidence";
+
+export type CoverageStatus = "pass" | "diff" | "unmatched" | "skipped";
+export type CoverageItem = {
+  status: CoverageStatus;
+  zone: string;
+  kind: "text" | "icon" | "image" | "container";
+  label?: string;
+  reason?: string;
+  selector?: string;
+  box: Pick<Box, "x" | "y" | "width" | "height">;
+};
+export type CoverageSummary = {
+  pass: number;
+  diff: number;
+  unmatched: number;
+  skipped: number;
+};
 export type Coverage = {
   fonts: number;
   total: number;
   text: number;
   visuals: number;
+  visualTotal?: number;
+  summary?: CoverageSummary;
+  items?: CoverageItem[];
   warning?: string;
   notices?: import("./layout").Notice[];
 };
@@ -26,9 +46,11 @@ export function coverageLabel(
   if (!counts.length) return hints.join(" · ");
   const sum = (k: "fonts" | "total" | "text" | "visuals") =>
     counts.reduce((n, c) => n + c[k], 0);
+  const visualTotal = counts.reduce((n, c) => n + (c.visualTotal ?? 0), 0);
   const notes = [
     ...new Set(counts.flatMap((c) => (c.warning ? [c.warning] : []))),
   ];
+  const checkedVisuals = sum("visuals");
   return [
     "已核对",
     ...(sum("total") || sum("text")
@@ -37,13 +59,15 @@ export function coverageLabel(
           "文案 " + sum("text") + " 项",
         ]
       : []),
-    "图标/视觉 " + sum("visuals") + " 处",
+    visualTotal > 0
+      ? "图标/视觉 " + Math.min(checkedVisuals, visualTotal) + "/" + visualTotal
+      : "图标/视觉 " + checkedVisuals + " 处",
     ...notes,
     ...hints,
   ].join(" · ");
 }
 
-export const reviewHint = "可用洋葱皮叠图目视检查，或使用 AI 深度复核。";
+export const reviewHint = "可用覆盖视图检查未核对盲区、洋葱皮叠图或 AI 深度复核。";
 export function noticeLines(coverage?: Coverage) {
   return (coverage?.notices ?? []).map(
     (n) =>

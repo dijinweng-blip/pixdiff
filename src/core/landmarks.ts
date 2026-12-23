@@ -16,7 +16,7 @@ const icons = (boxes: Box[]) => {
       (b) =>
         (b.kind === "icon" || b.kind === "image") &&
         Math.min(b.width, b.height) >= 10 &&
-        Math.max(b.width, b.height) <= 36,
+        Math.max(b.width, b.height) <= 48,
     )
     .sort((u, v) => v.width * v.height - u.width * u.height)) {
     if (
@@ -46,9 +46,9 @@ function beside(word: Box, items: Box[], sign: number) {
   const candidates = items
     .filter(
       (b) =>
-        Math.abs(midY(b) - midY(word)) <= Math.max(4, word.height * 0.26) &&
-        gap(b) >= -1 &&
-        gap(b) <= 26,
+        Math.abs(midY(b) - midY(word)) <= Math.max(6, word.height * 0.42) &&
+        gap(b) >= -2 &&
+        gap(b) <= 36,
     )
     .sort((u, v) => gap(u) - gap(v));
   if (
@@ -78,8 +78,8 @@ export function anchorsIn(
           b.kind === "container" &&
           !!b.background &&
           !!b.radius &&
-          b.width <= 32 &&
-          b.height <= 24,
+          b.width <= 36 &&
+          b.height <= 28,
       ),
     );
   const il = peers(D),
@@ -132,10 +132,14 @@ export function anchorsIn(
         !y ||
         used.has(y.b) ||
         locked.has(x.b) ||
-        Math.abs(x.gap - y.gap) > 7 ||
+        Math.abs(x.gap - y.gap) > 20 ||
         (x.b.kind === "container") !== (y.b.kind === "container") ||
-        Math.abs(x.b.width - y.b.width) > 4 ||
-        Math.abs(x.b.height - y.b.height) > 4
+        Math.max(
+          x.b.width / y.b.width,
+          y.b.width / x.b.width,
+          x.b.height / y.b.height,
+          y.b.height / x.b.height,
+        ) > 2.4
       )
         continue;
       links.push({ b: x.b, target: y.b });

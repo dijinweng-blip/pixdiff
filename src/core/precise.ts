@@ -1,4 +1,4 @@
-import type { Decision, Notice } from "./layout";
+import type { Decision, Notice, ZonePlan } from "./layout";
 import {
   inspect,
   overlapHeight,
@@ -41,6 +41,7 @@ export function measureLocal(
     ),
   });
   const checks: import("./landmarks").StructureCheck[] = [];
+  const zones: ZonePlan[] = [];
   const { issues, design: prepared } = inspect(
     page,
     visible(design),
@@ -50,6 +51,7 @@ export function measureLocal(
     decisions,
     notices,
     checks,
+    zones,
   );
   if (!allowRegions && !notices.length && !issues.some((i) => i.status >= 2))
     throw Error("未找到可靠的图层与 DOM 配对，请使用 AI 视觉深度复核");
@@ -163,6 +165,7 @@ export function measureLocal(
     coverage,
     prepared,
     decisions,
+    zones,
   };
 }
 

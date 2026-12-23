@@ -7,10 +7,18 @@ import {
   type Pair,
   type Issue,
 } from "./evidence";
-import { sample, appearance, dominant, type Sampler } from "./pixels";
+import {
+  sample,
+  appearance,
+  dominant,
+  visualSimilarity,
+  type Sampler,
+} from "./pixels";
 import { measureLocal } from "./precise";
 import { bounds, midX, midY } from "./text-pairs";
-import type { Finding } from "./visual";
+import { labels, format, verified, type Finding } from "./visual";
+import type { CoverageItem } from "./coverage";
+import type { ZonePlan } from "./layout";
 
 const area = (b: Box) => b.width * b.height;
 const inside = (b: Box, c: Box) =>
@@ -18,12 +26,35 @@ const inside = (b: Box, c: Box) =>
   b.y >= c.y - 2 &&
   b.x + b.width <= c.x + c.width + 2 &&
   b.y + b.height <= c.y + c.height + 2;
+const midInside = (
+  b: Box,
+  f: { x: number; y: number; width: number; height: number },
+) =>
+  midX(b) >= f.x &&
+  midX(b) <= f.x + f.width &&
+  midY(b) >= f.y &&
+  midY(b) <= f.y + f.height;
 const united = (boxes: Box[]): Box => ({ ...boxes[0], ...bounds(boxes) });
 const center = (c: Capture, b: Box) => ({
   x: midX(b) / c.width,
   y: midY(b) / c.height,
 });
 const visual = (b: Box) => b.kind === "icon" || b.kind === "image";
+const smallVisual = (b: Box) =>
+  visual(b) &&
+  Math.min(b.width, b.height) >= 10 &&
+  Math.max(b.width, b.height) <= 48;
+
+function outerVisuals(boxes: Box[]) {
+  const out: Box[] = [];
+  for (const b of boxes
+    .filter(visual)
+    .sort((a, c) => area(c) - area(a))) {
+    if (!out.some((o) => inside(b, o))) out.push(b);
+  }
+  return out;
+}
+
 function rowIcons(boxes: Box[]) {
   const top: Box[] = [];
   for (const b of boxes
@@ -83,6 +114,98 @@ type Compare = {
   artwork?: [Box, Box];
   fills?: [Box, Box];
 };
+
+function buildCoverageMap(
+  actual: Capture,
+  usableActual: Box[],
+  usableDesign: Box[],
+  matched: Map<string, Box>,
+  decisions: Map<string, import("./layout").Decision>,
+  zones: ZonePlan[],
+  finalFindings: Finding[],
+): {
+  items: CoverageItem[];
+  summary: { pass: number; diff: number; unmatched: number; skipped: number };
+  visualTotal: number;
+} {
+  const diffActualKeys = new Set<string>();
+  for (const f of finalFindings) {
+    if (!verified(f)) continue;
+    if (f.bounds?.actual?.key) diffActualKeys.add(f.bounds.actual.key);
+    for (const t of f.targets ?? []) if (t.key) diffActualKeys.add(t.key);
+  }
+  const matchedActual = new Map<Box, { designKey: string; zone: string }>();
+  for (const [designKey, dom] of matched) {
+    matchedActual.set(dom, {
+      designKey,
+      zone: decisions.get(designKey)?.zone ?? "页面",
+    });
+  }
+  const outerVisualSet = new Set(outerVisuals(usableActual));
+  const isGiant = (b: Box) =>
+    b.width >= actual.width * 0.9 && b.height >= actual.height * 0.85;
+  const zoneFor = (b: Box) => {
+    const hits = zones
+      .filter((z) => z.actual && midInside(b, z.actual))
+      .sort(
+        (u, v) =>
+          u.actual!.width * u.actual!.height -
+          v.actual!.width * v.actual!.height,
+      );
+    return hits[0];
+  };
+  const items: CoverageItem[] = [];
+  const summary = { pass: 0, diff: 0, unmatched: 0, skipped: 0 };
+  for (const b of usableActual) {
+    if (isGiant(b)) continue;
+    const isMatched = matchedActual.has(b);
+    const isLandmark =
+      (b.kind === "text" && !!b.text) ||
+      outerVisualSet.has(b) ||
+      b.role === "按钮" ||
+      b.role === "输入框" ||
+      (isMatched && (!!b.background || !!b.radius || !!b.borderWidth));
+    if (!isLandmark) continue;
+    const z = zoneFor(b);
+    const zoneName = matchedActual.get(b)?.zone ?? z?.name ?? "页面";
+    const kind = b.kind ?? (b.text ? "text" : "container");
+    const label = b.text
+      ? b.text.slice(0, 18)
+      : kind === "icon"
+        ? "图标"
+        : kind === "image"
+          ? "图片"
+          : b.role ?? "控件";
+    let status: CoverageItem["status"];
+    let reason: string;
+    if (diffActualKeys.has(b.key)) {
+      status = "diff";
+      reason = "已检出差异";
+    } else if (isMatched) {
+      status = "pass";
+      reason = "已核对一致";
+    } else if (z?.skipped) {
+      status = "skipped";
+      reason = z.reason ?? "分区差异过大，已跳过";
+    } else {
+      status = "unmatched";
+      reason = "缺少唯一对应的设计图层，未核对";
+    }
+    summary[status]++;
+    items.push({
+      status,
+      zone: zoneName,
+      kind,
+      label,
+      reason,
+      selector: b.selector,
+      box: { x: b.x, y: b.y, width: b.width, height: b.height },
+    });
+  }
+  const visualTotal = outerVisuals(usableDesign).length;
+  return { items, summary, visualTotal };
+}
+
 export class NoMatchError extends Error {}
 export async function auditLocal(
   pair: Pair,
@@ -90,10 +213,8 @@ export async function auditLocal(
   read: Sampler = sample,
 ) {
   signal.throwIfAborted();
-  const { matched, coverage, prepared, findings, decisions } = measureLocal(
-    pair,
-    true,
-  );
+  const { matched, coverage, prepared, findings, decisions, zones } =
+    measureLocal(pair, true);
   const { design, actual } = pair,
     bottom = overlapHeight(design, actual);
   const usable = (c: Capture) =>
@@ -105,15 +226,203 @@ export async function auditLocal(
         b.x >= 0 &&
         b.x + b.width <= c.width + 1,
     );
+  const allDesign = usable(prepared);
+  const allActual = usable(actual);
+  const approved = new Set(matched.values());
+
+  // Global visual-identity recovery & shift-correction for unlabelled icons/images in any non-skipped zone
+  // (collapsed sidebars, top/bottom toolbars, action strips) using scale-invariant silhouettes.
+  // If an extra item shifted icons off-by-one so geometry falsely paired different glyphs,
+  // reassign to the unique visual twin (>= 0.74) before measuring size/style defects.
+  const recoveredFindings: Finding[] = [];
+  const reassignedKeys = new Set<string>();
+  const activeZones: ZonePlan[] = zones.length
+    ? zones.filter((z) => !z.skipped && z.actual)
+    : [
+        {
+          name: "页面",
+          design: { x: 0, y: 0, width: design.width, height: design.height },
+          actual: { x: 0, y: 0, width: actual.width, height: actual.height },
+        },
+      ];
+  const dOuterSmall = outerVisuals(allDesign).filter(
+    (b) => smallVisual(b) && !decisions.get(b.key)?.caption,
+  );
+  const aOuterSmall = outerVisuals(allActual).filter((v) => smallVisual(v));
+  const textAnchoredActual = new Set<Box>();
+  for (const [k, v] of matched)
+    if (decisions.get(k)?.caption) textAnchoredActual.add(v);
+  if (dOuterSmall.length && aOuterSmall.length) {
+    const zoneBuckets: {
+      zone: ZonePlan;
+      dItems: Box[];
+      aItems: Box[];
+    }[] = [];
+    for (const z of activeZones) {
+      const dItems = dOuterSmall
+        .filter((b) => midInside(b, z.design))
+        .slice(0, 48);
+      const aItems = aOuterSmall
+        .filter((v) => midInside(v, z.actual!) && !textAnchoredActual.has(v))
+        .slice(0, 48);
+      if (
+        dItems.length &&
+        aItems.length &&
+        (dItems.some((b) => !matched.has(b.key)) ||
+          aItems.some((v) => !approved.has(v)))
+      )
+        zoneBuckets.push({ zone: z, dItems, aItems });
+    }
+    if (zoneBuckets.length) {
+      const flatD = zoneBuckets.flatMap((b) => b.dItems);
+      const flatA = zoneBuckets.flatMap((b) => b.aItems);
+      try {
+        const [dGrids, aGrids] = await Promise.all([
+          read(design, flatD, signal),
+          read(actual, flatA, signal),
+        ]);
+        signal.throwIfAborted();
+        const dIndex = new Map(flatD.map((b, i) => [b, i]));
+        const aIndex = new Map(flatA.map((v, i) => [v, i]));
+        for (const { zone, dItems, aItems } of zoneBuckets) {
+          for (const b of dItems) {
+            const cur = matched.get(b.key);
+            if (!cur || !aIndex.has(cur)) continue;
+            const curSim = visualSimilarity(
+              dGrids[dIndex.get(b)!],
+              aGrids[aIndex.get(cur)!],
+            );
+            if (curSim >= 0.72) continue;
+            const better = aItems.some((v) => {
+              if (v === cur) return false;
+              const alt = visualSimilarity(
+                dGrids[dIndex.get(b)!],
+                aGrids[aIndex.get(v)!],
+              );
+              return alt >= 0.8 && alt - curSim >= 0.22;
+            });
+            if (better) {
+              matched.delete(b.key);
+              approved.delete(cur);
+              reassignedKeys.add(b.key);
+            }
+          }
+          const usedA = new Set<Box>();
+          const candidates: { b: Box; v: Box; sim: number }[] = [];
+          for (const b of dItems) {
+            if (matched.has(b.key)) continue;
+            const scores = aItems
+              .filter((v) => {
+                if (approved.has(v)) return false;
+                const ratio = Math.max(
+                  b.width / v.width,
+                  v.width / b.width,
+                  b.height / v.height,
+                  v.height / b.height,
+                );
+                return ratio <= 2.4;
+              })
+              .map((v) => ({
+                v,
+                sim: visualSimilarity(
+                  dGrids[dIndex.get(b)!],
+                  aGrids[aIndex.get(v)!],
+                ),
+              }))
+              .sort((x, y) => y.sim - x.sim);
+            const first = scores[0];
+            const second = scores[1];
+            if (
+              first &&
+              first.sim >= 0.74 &&
+              (!second || first.sim - second.sim >= 0.1)
+            ) {
+              candidates.push({ b, v: first.v, sim: first.sim });
+            }
+          }
+          for (const { b, v } of candidates.sort((x, y) => y.sim - x.sim)) {
+            if (matched.has(b.key) || approved.has(v) || usedA.has(v)) continue;
+            usedA.add(v);
+            matched.set(b.key, v);
+            approved.add(v);
+            decisions.set(b.key, {
+              confidence: "verified",
+              zone: zone.name,
+              target: v,
+            });
+            const details: Issue[] = [];
+            for (const prop of [
+              "width",
+              "height",
+              "radius",
+              "borderWidth",
+              "borderColor",
+            ] as const) {
+              const exp = b[prop];
+              const obs = v[prop];
+              if (exp === undefined || obs === undefined) continue;
+              if (!equivalent(prop, exp, obs)) {
+                details.push({
+                  key: b.key,
+                  id: JSON.stringify([pair.page, b.key, prop]),
+                  x: v.x,
+                  y: v.y,
+                  selector: v.selector,
+                  property: prop,
+                  expected: String(exp),
+                  actual: String(obs),
+                  status: 3,
+                  advice:
+                    "建议将" +
+                    labels[prop] +
+                    "调整为 " +
+                    format(String(exp), prop) +
+                    "。",
+                });
+              }
+            }
+            if (details.length) {
+              recoveredFindings.push({
+                id: "visual-match:" + b.key,
+                confidence: "verified",
+                title:
+                  zone.name +
+                  " · 图标 · " +
+                  details.map((d) => labels[d.property]).join("、"),
+                advice:
+                  "建议将" +
+                  details
+                    .map(
+                      (d) =>
+                        labels[d.property] +
+                        "调整为 " +
+                        format(d.expected, d.property),
+                    )
+                    .join("，") +
+                  "。",
+                left: center(design, b),
+                right: center(actual, v),
+                bounds: { design: b, actual: v },
+                details,
+              });
+            }
+          }
+        }
+      } catch (e) {
+        signal.throwIfAborted();
+        // Gracefully skip visual recovery if pixel sampling is unavailable.
+      }
+    }
+  }
+
   // Never let the independent visual fallback revive a rejected pairing.
   const gated = [...decisions.values()].some(
     (d) => d.zone !== "页面" || d.slot || d.confidence === "skipped_zone",
   );
-  const approved = new Set(matched.values());
-  const left = usable(prepared).filter(
+  const left = allDesign.filter(
       (b) => !gated || (matched.has(b.key) && !decisions.get(b.key)?.slot),
     ),
-    right = usable(actual).filter((b) => !gated || approved.has(b)),
+    right = allActual.filter((b) => !gated || approved.has(b)),
     bands = alignment(design, actual);
   const project = (b: Box) => midY(b) + (bands?.shift(midY(b), true) ?? 0);
   const lrows = rowIcons(left),
@@ -227,7 +536,27 @@ export async function auditLocal(
     throw new NoMatchError(
       "未找到可靠的图层与 DOM 配对，请使用 AI 视觉深度复核",
     );
-  if (!regions.length) return { findings, coverage };
+  const allBaseFindings = [
+    ...findings.filter(
+      (f) => !f.bounds?.design.key || !reassignedKeys.has(f.bounds.design.key),
+    ),
+    ...recoveredFindings,
+  ];
+  if (!regions.length) {
+    const map = buildCoverageMap(
+      actual,
+      allActual,
+      allDesign,
+      matched,
+      decisions,
+      zones,
+      allBaseFindings,
+    );
+    coverage.items = map.items;
+    coverage.summary = map.summary;
+    if (map.visualTotal) coverage.visualTotal = map.visualTotal;
+    return { findings: allBaseFindings, coverage };
+  }
   // Use adjacent imagery, not the changed glyphs themselves, as independent state evidence.
   const samples = regions.map((r) =>
     r.artwork
@@ -315,8 +644,9 @@ export async function auditLocal(
       if (region.artwork && diff) add("配图", "设计原图", "实测" + diff);
       const same = matched.get(b.key);
       if (same?.text) {
-        for (const attr of findings.find((f) => f.bounds?.design.key === b.key)
-          ?.details ?? [])
+        for (const attr of allBaseFindings.find(
+          (f) => f.bounds?.design.key === b.key,
+        )?.details ?? [])
           if (
             ["fontSize", "lineHeight", "letterSpacing"].includes(attr.property)
           )
@@ -331,7 +661,7 @@ export async function auditLocal(
         }
       }
     }
-    for (const f of findings) {
+    for (const f of allBaseFindings) {
       const t = f.bounds?.design;
       if (!t) continue;
       if (
@@ -372,8 +702,24 @@ export async function auditLocal(
       details,
     });
   }
+  const finalFindings = [
+    ...changes,
+    ...allBaseFindings.filter((f) => !hidden.has(f)),
+  ];
+  const map = buildCoverageMap(
+    actual,
+    allActual,
+    allDesign,
+    matched,
+    decisions,
+    zones,
+    finalFindings,
+  );
+  coverage.items = map.items;
+  coverage.summary = map.summary;
+  if (map.visualTotal) coverage.visualTotal = map.visualTotal;
   return {
     coverage,
-    findings: [...changes, ...findings.filter((f) => !hidden.has(f))],
+    findings: finalFindings,
   };
 }

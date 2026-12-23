@@ -1,4 +1,4 @@
-import { desktopPair, layoutPlan, type Decision, type Notice } from "./layout";
+import { desktopPair, layoutPlan, type Decision, type Notice, type ZonePlan } from "./layout";
 import {
   paintIndex,
   labelIn,
@@ -344,10 +344,15 @@ function geometry(
         continue;
       const w = Math.min(q.x + q.w, r.x + r.w) - Math.max(q.x, r.x);
       const h = Math.min(q.y + q.h, r.y + r.h) - Math.max(q.y, r.y);
+      const smallVisual =
+        (box.kind === "icon" || box.kind === "image") &&
+        Math.max(box.width, box.height) <= 48;
+      const maxRatio = smallVisual ? 1.85 : 1.5;
+      const minIou = smallVisual ? 0.36 : 0.5;
       if (
         w <= 0 ||
         h <= 0 ||
-        Math.max(r.w / q.w, q.w / r.w, r.h / q.h, q.h / r.h) > 1.5
+        Math.max(r.w / q.w, q.w / r.w, r.h / q.h, q.h / r.h) > maxRatio
       )
         continue;
       const iou = (w * h) / (q.w * q.h + r.w * r.h - w * h);
@@ -355,7 +360,7 @@ function geometry(
         (r.x - q.x + (r.w - q.w) / 2) / q.w,
         (r.y - q.y + (r.h - q.h) / 2) / q.h,
       );
-      if (iou < 0.5 || distance > 0.35) continue;
+      if (iou < minIou || distance > 0.35) continue;
       // Prefer a painted descendant to an equal transparent wrapper, but
       // never break a tie between unrelated identical-looking elements.
       const wrapper = r.box.parent && measured.get(r.box.parent);
@@ -477,6 +482,7 @@ export function inspect(
   decisions = new Map<string, Decision>(),
   notes: Notice[] = [],
   checks: import("./landmarks").StructureCheck[] = [],
+  zones: ZonePlan[] = [],
 ): Pair {
   const issues: Issue[] = [];
   const frozen = new Set(skip);
@@ -515,6 +521,7 @@ export function inspect(
   if (plan) {
     notes.push(...plan.notes);
     checks.push(...plan.checks);
+    zones.push(...plan.zones);
     for (const [key, decision] of plan.decisions) {
       decisions.set(key, decision);
       if (

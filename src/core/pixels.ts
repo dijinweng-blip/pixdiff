@@ -162,6 +162,22 @@ function sameInk(a: Grid, b: Grid) {
     0.12;
   return fits(l, r) && fits(r, l);
 }
+// Scale-invariant silhouette similarity (0..1) for matching unlabelled icons/symbols
+// even when the live element has a real size or color defect.
+export function visualSimilarity(a: Grid, b: Grid) {
+  const l = ink(a),
+    r = ink(b);
+  if (!l || !r) return 0;
+  const overlap = (p: typeof l, q: typeof r) =>
+    [...p.cells].filter((cell) => q.expanded.has(cell)).length / p.cells.size;
+  const silhouette = Math.min(overlap(l, r), overlap(r, l));
+  const density = 1 - Math.min(1, Math.abs(l.density - r.density) / 0.35);
+  const maxChannel = Math.max(
+    ...l.rgb.map((v, i) => Math.abs(v - r.rgb[i])),
+  );
+  const color = 1 - Math.min(1, maxChannel / 220);
+  return silhouette * 0.82 + density * 0.12 + color * 0.06;
+}
 export function appearance(l: Grid, r: Grid, icon = false) {
   if (icon && sameInk(l, r)) return;
   // Compare the foreground masks and their colours with independent local mattes.

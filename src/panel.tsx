@@ -24,6 +24,7 @@ import {
   Check,
   Eye,
   EyeOff,
+  Grid2x2,
   SlidersHorizontal,
   Image as Picture,
   FileText,
@@ -47,7 +48,7 @@ import {
 } from "./source";
 import { write, read, type Summary } from "./db";
 import { examine, type RecordQA } from "./review";
-import { paint, type Options } from "./overlay";
+import { paint, type CoverageMark, type Options } from "./overlay";
 import { tree } from "./tree";
 import "./style.css";
 const initial: Options = {
@@ -87,7 +88,9 @@ function App() {
     [selected, S] = useState(-1);
   const [options, O] = useState(initial),
     [adjust, A] = useState(false),
-    [visible, V] = useState(true);
+    [visible, V] = useState(true),
+    [coverageView, setCoverageView] = useState(false),
+    [covFilter, setCovFilter] = useState<"all" | "pass" | "diff" | "blind">("all");
   const [pending, P] = useState<{ board: Board; meta: Metadata }>();
   const target = useRef<number>(undefined),
     file = useRef<HTMLInputElement>(null),
@@ -176,6 +179,8 @@ function App() {
     A(false);
     S(-1);
     V(true);
+    setCoverageView(false);
+    setCovFilter("all");
     D(d);
     cropped(!!r?.region);
     R(r);
@@ -232,19 +237,56 @@ function App() {
     items = shown,
     rec = record,
     init = false,
+    covOn = coverageView,
+    covMode = covFilter,
   ) {
     if (!design) return;
     const tab = await active();
-    if (rec && rec.url !== tab.url && show)
+    if (rec && rec.url !== tab.url && (show || covOn))
       throw Error("当前网页与报告地址不同，请回到原页面再定位。");
     if (target.current !== tab.id) {
       await clear();
       target.current = tab.id;
       init = true;
     }
+    const ox = rec?.region?.x ?? 0;
+    const oy = rec?.region?.y ?? 0;
+    const covMarks: CoverageMark[] = covOn
+      ? (rec?.coverage?.items ?? [])
+          .filter((c) =>
+            covMode === "all"
+              ? true
+              : covMode === "blind"
+                ? c.status === "unmatched" || c.status === "skipped"
+                : c.status === covMode,
+          )
+          .map((c) => ({
+            selector: c.selector,
+            status: c.status,
+            box: {
+              x: c.box.x + ox,
+              y: c.box.y + oy,
+              width: c.box.width,
+              height: c.box.height,
+            },
+            title:
+              (c.status === "pass"
+                ? "已核对一致"
+                : c.status === "diff"
+                  ? "已检出差异"
+                  : c.status === "skipped"
+                    ? "已跳过分区"
+                    : "未核对盲区") +
+              " · " +
+              c.zone +
+              (c.label ? " · " + c.label : ""),
+            detail: c.reason ?? "",
+          }))
+      : [];
     await paint(tab.id, {
       url: tab.url,
       version: rec?.actual.version,
+      coverage: covMarks,
       marks:
         show && filter !== "已忽略"
           ? items.flatMap(({ f, mark }, i) =>
@@ -254,8 +296,8 @@ function App() {
                     group: i,
                     selector,
                     box: {
-                      x: x + (rec?.region?.x ?? 0),
-                      y: y + (rec?.region?.y ?? 0),
+                      x: x + ox,
+                      y: y + oy,
                       width,
                       height,
                     },
@@ -265,8 +307,8 @@ function App() {
                       ...mark,
                       box: {
                         ...mark.box,
-                        x: mark.box.x + (rec?.region?.x ?? 0),
-                        y: mark.box.y + (rec?.region?.y ?? 0),
+                        x: mark.box.x + ox,
+                        y: mark.box.y + oy,
                       },
                     },
                   ],
@@ -435,9 +477,9 @@ function App() {
     });
   }
   useEffect(() => {
-    if (!record || !visible) return;
-    void draw(selected, options, true).catch(fail);
-  }, [record, filter, visible, ignored]);
+    if (!record || (!visible && !coverageView)) return;
+    void draw(selected, options, visible, shown, record, false, coverageView, covFilter).catch(fail);
+  }, [record, filter, visible, ignored, coverageView, covFilter]);
   function exportReport() {
     void task("导出中", async () => {
       if (!record) return;
@@ -572,12 +614,28 @@ function App() {
               {copied ? "已复制" : "复制研发清单"}
             </button>
           )}
+          {done && !!done.coverage?.items?.length && (
+            <button
+              title={coverageView ? "关闭覆盖视图" : "开启覆盖视图（查看已核对/盲区）"}
+              aria-pressed={coverageView}
+              disabled={!!busy}
+              onClick={() => {
+                const next = !coverageView;
+                setCoverageView(next);
+                if (!next && !visible)
+                  draw(-1, options, false, shown, record, false, false, covFilter).catch(fail);
+              }}
+            >
+              <Grid2x2 />
+            </button>
+          )}
           {done && (
             <button
               title={visible ? "隐藏标注" : "显示标注"}
               disabled={!!busy}
               onClick={() => {
-                if (visible) draw(-1, options, false).catch(fail);
+                if (visible)
+                  draw(-1, options, false, shown, record, false, coverageView, covFilter).catch(fail);
                 V(!visible);
                 S(-1);
               }}
@@ -597,6 +655,34 @@ function App() {
                 </small>
               )}
             </small>
+            {coverageView && done.coverage?.summary && (
+              <div className="covLegend" role="group" aria-label="覆盖视图筛选">
+                {(
+                  [
+                    ["all", "全部", done.coverage.items?.length ?? 0, ""],
+                    ["pass", "一致", done.coverage.summary.pass, "pass"],
+                    ["diff", "差异", done.coverage.summary.diff, "diff"],
+                    [
+                      "blind",
+                      "盲区",
+                      done.coverage.summary.unmatched +
+                        done.coverage.summary.skipped,
+                      "blind",
+                    ],
+                  ] as const
+                ).map(([key, label, count, tone]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={covFilter === key}
+                    onClick={() => setCovFilter(key)}
+                  >
+                    {tone && <i data-tone={tone} />}
+                    {label} {count}
+                  </button>
+                ))}
+              </div>
+            )}
             <nav>
               {[
                 "已核实",

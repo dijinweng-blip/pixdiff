@@ -99,7 +99,10 @@ export function rank(f: Finding, rows: Rows) {
     rows.some((r) => {
       const delta = Math.abs(parseFloat(r.delta));
       if (["文案", "字重", "行高", "图标数量"].includes(r.label)) return true;
-      if (r.label === "宽度") return delta >= 12;
+      if (r.label === "宽度") {
+        const base = parseFloat(r.design);
+        return delta >= 12 || (Number.isFinite(base) && base > 0 && base <= 48 && delta >= 4);
+      }
       if (r.label === "高度") return delta >= 4;
       if (r.label === "字号" || r.label === "圆角") return delta > 0;
       if (r.label === "背景色") {

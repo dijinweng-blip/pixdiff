@@ -614,3 +614,38 @@ article label input {
   background: var(--sel);
   color: var(--link);
 }
+.covLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.covLegend button {
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--dim);
+  gap: 5px;
+}
+.covLegend button[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--sel);
+  color: var(--link);
+}
+.covLegend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.covLegend i[data-tone="pass"] {
+  background: #10b981;
+}
+.covLegend i[data-tone="diff"] {
+  background: #ff4054;
+}
+.covLegend i[data-tone="blind"] {
+  background: #64748b;
+}

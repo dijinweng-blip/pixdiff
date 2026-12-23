@@ -9,6 +9,13 @@ export type Mark = {
   title: string;
   detail: string;
 };
+export type CoverageMark = {
+  selector?: string;
+  status: "pass" | "diff" | "unmatched" | "skipped";
+  box: Pick<Box, "x" | "y" | "width" | "height">;
+  title: string;
+  detail: string;
+};
 export type Options = {
   enabled: boolean;
   opacity: number;
@@ -20,6 +27,7 @@ type Action = {
   clear?: boolean;
   version?: string;
   marks?: Mark[];
+  coverage?: CoverageMark[];
   select?: number;
   options?: Options;
   design?: {
@@ -76,16 +84,20 @@ function overlay(a: Action) {
   );
   const stage = node(clip, "position:absolute;left:0;top:0");
   const onion = node(stage, "position:absolute;top:0;left:0");
+  const covLayer = node(stage, "position:absolute;inset:0");
   const layer = node(stage, "position:absolute;inset:0");
   const tip = node(
     shadow,
     "display:none;position:absolute;max-width:min(305px,90vw);font:500 13px/1.55 system-ui;white-space:pre-line;overflow-wrap:anywhere;color:white;background:#111827f5;padding:9px 13px;border:1px solid #ffffff26;border-radius:9px;box-shadow:0 6px 22px #0003",
   );
   let original: Mark[] = [],
+    origCov: CoverageMark[] = [],
     version: string | undefined;
   let marks: Mark[] = [],
+    covMarks: CoverageMark[] = [],
     chosen = -1,
     hover = -1,
+    covHover = -1,
     raf = 0,
     previous = location.href;
   const pane = () =>
@@ -156,7 +168,10 @@ function overlay(a: Action) {
     const valid = Array.from(nodes).filter(visible);
     return valid.length === 1 ? valid[0] : undefined;
   }
-  function follow(m: Mark, v: ReturnType<typeof pos>) {
+  function follow<T extends { selector?: string; endSelector?: string; box: Pick<Box, "x" | "y" | "width" | "height"> }>(
+    m: T,
+    v: ReturnType<typeof pos>,
+  ): T {
     const el = locate(m.selector);
     if (!el) return m;
     const r = el.getBoundingClientRect();
@@ -211,8 +226,22 @@ function overlay(a: Action) {
     });
     stage.style.transform = "translate(" + -v.left + "px," + -v.top + "px)";
     marks = original.map((m) => follow(m, v));
+    covMarks = origCov.map((m) => follow(m, v));
     const idx = hover >= 0 ? hover : chosen,
       m = marks[idx];
+    for (let i = 0; i < covMarks.length; i++) {
+      const b = covMarks[i].box;
+      const focused =
+        idx < 0 && (covHover < 0 || covHover === i);
+      Object.assign((covLayer.children[i] as HTMLElement).style, {
+        display: b.width && b.height ? "block" : "none",
+        left: b.x + "px",
+        top: b.y + "px",
+        width: b.width + "px",
+        height: b.height + "px",
+        opacity: idx >= 0 ? ".12" : focused ? "1" : ".35",
+      });
+    }
     for (let i = 0; i < marks.length; i++) {
       const b = marks[i].box;
       const focused =
@@ -229,8 +258,9 @@ function overlay(a: Action) {
       });
     }
     tip.style.display = "none";
-    if (!m || !m.box.width || !m.box.height) return;
-    const { x, y, width, height } = m.box,
+    const activeTip = m ?? (covHover >= 0 ? covMarks[covHover] : undefined);
+    if (!activeTip || !activeTip.box.width || !activeTip.box.height) return;
+    const { x, y, width, height } = activeTip.box,
       top = y - v.top + v.y,
       left = x - v.left + v.x;
     if (
@@ -240,7 +270,8 @@ function overlay(a: Action) {
       left > innerWidth
     )
       return;
-    tip.textContent = m.title.slice(0, 70) + "\n" + m.detail.slice(0, 148);
+    tip.textContent =
+      activeTip.title.slice(0, 70) + "\n" + activeTip.detail.slice(0, 148);
     tip.style.display = "block";
     tip.style.left =
       Math.max(
@@ -265,7 +296,7 @@ function overlay(a: Action) {
     if (!raf) raf = requestAnimationFrame(refresh);
   }
   function move(e: MouseEvent) {
-    if (!marks.length) return;
+    if (!marks.length && !covMarks.length) return;
     const v = pos(),
       x = e.clientX - v.x + v.left,
       y = e.clientY - v.y + v.top;
@@ -285,8 +316,27 @@ function overlay(a: Action) {
         area = b.width * b.height;
       }
     });
-    if (next !== hover) {
+    let nextCov = -1;
+    if (next < 0 && covMarks.length) {
+      let covArea = Infinity;
+      covMarks.forEach(({ box: b }, i) => {
+        if (
+          b.width > 0 &&
+          b.height > 0 &&
+          x >= b.x &&
+          x <= b.x + b.width &&
+          y >= b.y &&
+          y <= b.y + b.height &&
+          b.width * b.height < covArea
+        ) {
+          nextCov = i;
+          covArea = b.width * b.height;
+        }
+      });
+    }
+    if (next !== hover || nextCov !== covHover) {
       hover = next;
+      covHover = nextCov;
       schedule();
     }
   }
@@ -355,6 +405,25 @@ function overlay(a: Action) {
         o.enabled ? o.blend : "normal",
         "important",
       );
+    }
+    if (value.coverage !== undefined) {
+      covLayer.replaceChildren();
+      origCov = value.coverage;
+      covHover = -1;
+      for (const item of origCov) {
+        const style =
+          item.status === "pass"
+            ? "outline:1.5px solid #10b98199;background:#10b98118"
+            : item.status === "diff"
+              ? "outline:2px solid #ff4054cc;background:#ff405418"
+              : item.status === "skipped"
+                ? "outline:1.5px dashed #94a3b8b8;background:#94a3b816"
+                : "outline:1.5px dashed #64748bcc;background:#64748b1a";
+        node(
+          covLayer,
+          "position:absolute;border-radius:3px;transition:opacity .15s;" + style,
+        );
+      }
     }
     if (value.marks) {
       layer.replaceChildren();
