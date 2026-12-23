@@ -43,3 +43,15 @@ export function handoff(p: Reviewed[number], ignored: ReadonlySet<string>) {
     ? ["## UI 走查 · " + line(p.name), "", ...groups].join("\n").trim()
     : "";
 }
+
+export function handoffBatch(
+  entries: readonly {
+    reviewed: Reviewed[number];
+    ignored: ReadonlySet<string>;
+  }[],
+) {
+  return entries
+    .map(({ reviewed, ignored }) => handoff(reviewed, ignored))
+    .filter(Boolean)
+    .join("\n\n");
+}

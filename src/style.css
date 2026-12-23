@@ -649,3 +649,173 @@ article label input {
 .covLegend i[data-tone="blind"] {
   background: #64748b;
 }
+.issueRow {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.issueRow .issue {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.issueHide {
+  width: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--dim);
+  padding: 0;
+}
+.issueHide:hover {
+  color: var(--text);
+  border-color: var(--blue);
+  background: var(--sel);
+}
+.issueHide svg {
+  width: 14px;
+  height: 14px;
+}
+.hiddenBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  font-size: 12px;
+  color: var(--dim);
+}
+.hiddenBar button {
+  font-size: 11.5px;
+  padding: 3px 8px;
+  color: var(--link);
+}
+.queueBar {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.queueHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--dim);
+  margin-bottom: 6px;
+}
+.queueHead button {
+  font-size: 11.5px;
+  padding: 2px 6px;
+  color: var(--link);
+  gap: 3px;
+}
+.queueList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 92px;
+  overflow: auto;
+}
+.queueChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  border-radius: 7px;
+  border: 1px solid var(--edge);
+  background: var(--base);
+  padding: 2px 4px 2px 7px;
+  font-size: 11.5px;
+}
+.queueChip[data-active="true"] {
+  border-color: var(--blue);
+  background: var(--sel);
+  color: var(--link);
+}
+.queueChip button.queuePick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  min-width: 0;
+  max-width: 168px;
+  font-size: inherit;
+  color: inherit;
+}
+.queueChip button.queuePick span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queueChip i.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #94a3b8;
+}
+.queueChip i.dot[data-done="true"] {
+  background: #10b981;
+}
+.queueChip button.queueDel {
+  padding: 2px;
+  color: var(--dim);
+  background: none;
+  border: 0;
+}
+.queueChip button.queueDel svg {
+  width: 12px;
+  height: 12px;
+}
+.sourceBtns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.treePageSummary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.treePageSummary input[type="checkbox"],
+.treeBoardRow input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--blue);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.treeBoardRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 10px;
+}
+.treeBoardRow button {
+  flex: 1;
+  min-width: 0;
+}
+.queueCommitBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+}
+.queueCommitBar .primary {
+  flex: 1;
+  height: 34px;
+}

@@ -8,7 +8,12 @@ import {
   snapshot,
 } from "./capture.js";
 import { joinParts, type Tile } from "./core/tiles";
-export type Design = Capture & { name: string; board?: Board };
+export type Design = Capture & {
+  name: string;
+  board?: Board;
+  sourceKind?: "sketch" | "image" | "web";
+  sourceUrl?: string;
+};
 export type Metadata = {
   width: number;
   height: number;
@@ -75,10 +80,50 @@ export async function designFor(
       }),
       name,
       board,
+      sourceKind: board ? "sketch" : "image",
     };
   } finally {
     bmp.close();
   }
+}
+export async function captureWebAsDesign(
+  tab: chrome.tabs.Tab & { id: number; url: string },
+  progress: (text: string) => void,
+): Promise<Design> {
+  const area = await prepareCapture(tab, 0, 0);
+  let cap: Capture;
+  if (area.bounds.viewport) {
+    progress("抓取基准视口");
+    cap = parseCapture(await snapshot(tab));
+  } else {
+    const shots: Capture[] = [];
+    await longPage(
+      area,
+      tab,
+      async (frame: Capture) => {
+        if (frame.truncated)
+          throw Error("可见元素超过 10000 个，请精简后再采集");
+        shots.push(parseCapture(frame));
+      },
+      ({ index, total }: { index: number; total: number }) =>
+        progress("抓取基准网页 " + index + " / " + total),
+    );
+    cap = shots.length === 1 ? shots[0] : joinParts(shots);
+  }
+  const fallback = (() => {
+    try {
+      const u = new URL(tab.url);
+      return u.hostname || u.pathname.split("/").pop() || "网页基准";
+    } catch {
+      return "网页基准";
+    }
+  })();
+  return {
+    ...cap,
+    name: tab.title?.trim() || fallback,
+    sourceKind: "web",
+    sourceUrl: tab.url,
+  };
 }
 export async function capture(
   tab: chrome.tabs.Tab,
@@ -86,10 +131,11 @@ export async function capture(
   progress: (text: string) => void,
 ) {
   // Bitmap-only designs are compared at the page width, not at Retina pixels.
+  const structured = Boolean(design.board || design.sourceKind === "web");
   const area = await prepareCapture(
     tab,
     design.height,
-    design.board ? 0 : design.width,
+    structured ? 0 : design.width,
   );
   if (area.bounds.viewport) {
     progress("采集当前视口");

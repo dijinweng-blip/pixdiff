@@ -2,6 +2,8 @@ import { interactive } from "./core/report";
 import type { RecordQA } from "./review";
 import type { Capture } from "./core/evidence";
 import { tilesIn } from "./core/tiles";
+import { itemKey } from "./handoff";
+
 async function reduce<T extends Capture>(c: T, quality: number): Promise<T> {
   const tiles = [];
   for (const tile of tilesIn(c)) {
@@ -26,23 +28,38 @@ async function reduce<T extends Capture>(c: T, quality: number): Promise<T> {
   }
   return { ...c, image: tiles[0].image, tiles: c.tiles ? tiles : undefined };
 }
-import { itemKey } from "./handoff";
+
+export type ExportEntry = {
+  record: RecordQA;
+  ignored: ReadonlySet<string>;
+};
+
 export async function exportHtml(
-  record: RecordQA,
+  recordOrEntries: RecordQA | readonly ExportEntry[],
   ignored = new Set<string>(),
 ) {
-  const include = (f: import("./core/visual").Finding) =>
-    !ignored.has(itemKey(f));
+  const entries: readonly ExportEntry[] = Array.isArray(recordOrEntries)
+    ? recordOrEntries
+    : [{ record: recordOrEntries as RecordQA, ignored }];
+  const pages = entries.map(({ record, ignored: hidden }) =>
+    hidden.size
+      ? {
+          ...record,
+          issues: record.issues.filter((f) => !hidden.has(itemKey(f))),
+        }
+      : record,
+  );
   try {
-    return interactive({ pages: [record] }, undefined, include);
+    return interactive({ pages });
   } catch (e) {
     if (!(e instanceof Error) || !e.message.includes("50 MB")) throw e;
   }
-  const design = await reduce(record.design, 0.88),
-    actual = await reduce(record.actual, 0.88);
-  return interactive(
-    { pages: [{ ...record, design, actual }] },
-    undefined,
-    include,
+  const shrunk = await Promise.all(
+    pages.map(async (page) => ({
+      ...page,
+      design: await reduce(page.design, 0.88),
+      actual: await reduce(page.actual, 0.88),
+    })),
   );
+  return interactive({ pages: shrunk });
 }

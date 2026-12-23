@@ -1,7 +1,7 @@
 import { Detail, SelectRegion, type Picked } from "./Detail";
 import { pickRegion, cut } from "./region";
-import { handoff, itemKey } from "./handoff";
-import { Crop, Copy } from "lucide-react";
+import { handoff, handoffBatch, itemKey } from "./handoff";
+import { Crop, Copy, Globe, RotateCcw, Plus } from "lucide-react";
 import { verified } from "./core/visual";
 import { noticeLines, reviewHint } from "./core/coverage";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -41,11 +41,23 @@ import { type Board } from "./core/session";
 import { type Config, endpoint } from "./model";
 import {
   capture,
+  captureWebAsDesign,
   designFor,
   connect,
   type Design,
   type Metadata,
 } from "./source";
+import {
+  boardKey,
+  enqueueBoards,
+  enqueueDesign,
+  pageSelectionState,
+  recordQueueResult,
+  removeQueueItem,
+  restoreAllHidden,
+  toggleHiddenItem,
+  type QueueItem,
+} from "./queue";
 import { write, read, type Summary } from "./db";
 import { examine, type RecordQA } from "./review";
 import { paint, type CoverageMark, type Options } from "./overlay";
@@ -66,12 +78,14 @@ const defaults: Config = {
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 async function active() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url || !/^https?:/.test(tab.url))
+  if (!tab?.id || !tab.url || !/^(https?|file):/.test(tab.url))
     throw Error("请在待测网页点击扩展图标授权，或按 Alt + Shift + Y。");
   return tab as chrome.tabs.Tab & { id: number; url: string };
 }
 function App() {
-  const [ignored, ignore] = useState<Set<string>>(new Set());
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [activeId, setActiveId] = useState<string | undefined>();
+  const [pickedBoards, setPickedBoards] = useState<Set<string>>(new Set());
   const [copied, copy] = useState(false);
   const [croppedHistory, cropped] = useState(false);
   const [picked, pick] = useState<Picked>();
@@ -95,6 +109,27 @@ function App() {
   const target = useRef<number>(undefined),
     file = useRef<HTMLInputElement>(null),
     run = useRef<AbortController>(undefined);
+  const activeItem = useMemo(
+    () => queue.find((item) => item.id === activeId),
+    [queue, activeId],
+  );
+  const ignored = useMemo(
+    () => new Set(activeItem?.ignored ?? []),
+    [activeItem],
+  );
+  const auditedEntries = useMemo(
+    () =>
+      queue
+        .filter((item): item is QueueItem & { record: RecordQA } => !!item.record)
+        .map((item) => ({
+          item,
+          record: item.record,
+          reviewed: completed([item.record])[0],
+          ignored: new Set(item.ignored),
+        }))
+        .filter((e) => !!e.reviewed),
+    [queue],
+  );
   const done = useMemo(() => record && completed([record])[0], [record]);
   const all = useMemo(
     () =>
@@ -138,12 +173,31 @@ function App() {
   const counts = (k: string) =>
     all.filter(({ f }) =>
       ignored.has(itemKey(f))
-        ? k === "已忽略"
+        ? k === "已隐藏"
         : k === "已核实"
           ? verified(f)
           : f.priority === k,
     );
   const shown = useMemo(() => counts(filter), [all, filter, ignored]);
+  function toggleIgnore(key: string) {
+    if (!activeId) return;
+    setQueue((prev) => {
+      const next = toggleHiddenItem(prev, activeId, key);
+      const current = next.find((x) => x.id === activeId);
+      if (filter === "已隐藏" && (!current || !current.ignored.length))
+        F("已核实");
+      return next;
+    });
+    copy(false);
+    S(-1);
+  }
+  function restoreAll() {
+    if (!activeId) return;
+    setQueue((prev) => restoreAllHidden(prev, activeId));
+    copy(false);
+    S(-1);
+    if (filter === "已隐藏") F("已核实");
+  }
   const docs = useMemo(() => tree(boards, q), [boards, q]);
   function fail(e: unknown) {
     E(msg(e));
@@ -170,7 +224,7 @@ function App() {
         console.warn("原标签已不可用", e),
       );
   }
-  function choose(d: Design, r?: RecordQA) {
+  function choose(d: Design, r?: RecordQA, itemId?: string) {
     seq.current++;
     setListing(false);
     E("");
@@ -181,11 +235,13 @@ function App() {
     V(true);
     setCoverageView(false);
     setCovFilter("all");
+    const res = enqueueDesign(queue, d, r, itemId);
+    setQueue(res.queue);
+    setActiveId(res.activeId);
     D(d);
     cropped(!!r?.region);
     R(r);
     F("已核实");
-    ignore(new Set());
     copy(false);
     M("");
     P(undefined);
@@ -288,7 +344,7 @@ function App() {
       version: rec?.actual.version,
       coverage: covMarks,
       marks:
-        show && filter !== "已忽略"
+        show && filter !== "已隐藏"
           ? items.flatMap(({ f, mark }, i) =>
               i === index && f.targets?.length
                 ? f.targets.map(({ x, y, width, height, selector }) => ({
@@ -326,7 +382,7 @@ function App() {
           design: {
             width: sheet.width,
             tile,
-            fit: !sheet.board,
+            fit: !sheet.board && sheet.sourceKind !== "web",
             region: rec?.region,
           },
         });
@@ -353,6 +409,7 @@ function App() {
     Q("");
     P(undefined);
     E("");
+    setPickedBoards(new Set());
     setListing(true);
     L([]);
     const id = ++seq.current;
@@ -367,29 +424,109 @@ function App() {
         if (id === seq.current) setListing(false);
       });
   }
+  async function fetchBoardDesign(b: Board): Promise<Design> {
+    const meta = await connect<Metadata>(b);
+    let blob: Blob;
+    if (meta.path) {
+      try {
+        if (!(await chrome.extension.isAllowedFileSchemeAccess()))
+          throw Error(
+            "请在扩展详情打开「允许访问文件网址」，或手动选择下方图片",
+          );
+        const res = await fetch("file://" + meta.path, {
+          redirect: "error",
+          credentials: "omit",
+        });
+        if (!res.ok) throw Error("读取临时图片失败");
+        blob = await res.blob();
+      } catch (e) {
+        P({ board: b, meta });
+        throw Error("已读取图层。" + msg(e));
+      }
+    } else blob = await (await fetch(meta.image!)).blob();
+    return designFor(blob, b.name, b, meta);
+  }
   function board(b: Board) {
     void task("读取画板与图层", async () => {
-      const meta = await connect<Metadata>(b);
-      let blob: Blob;
-      if (meta.path) {
-        try {
-          if (!(await chrome.extension.isAllowedFileSchemeAccess()))
-            throw Error(
-              "请在扩展详情打开「允许访问文件网址」，或手动选择下方图片",
-            );
-          const res = await fetch("file://" + meta.path, {
-            redirect: "error",
-            credentials: "omit",
-          });
-          if (!res.ok) throw Error("读取临时图片失败");
-          blob = await res.blob();
-        } catch (e) {
-          P({ board: b, meta });
-          throw Error("已读取图层。" + msg(e));
-        }
-      } else blob = await (await fetch(meta.image!)).blob();
-      choose(await designFor(blob, b.name, b, meta));
+      choose(await fetchBoardDesign(b));
     });
+  }
+  function captureWebDesign() {
+    void task("抓取当前网页为设计基准", async () => {
+      const tab = await active();
+      await clear();
+      O(initial);
+      V(false);
+      S(-1);
+      const d = await captureWebAsDesign(tab, B);
+      choose(d);
+    });
+  }
+  function commitSelectedBoards() {
+    const chosen = boards.filter((b) => pickedBoards.has(boardKey(b)));
+    if (!chosen.length) return;
+    const res = enqueueBoards(queue, chosen);
+    setQueue(res.queue);
+    setPickedBoards(new Set());
+    M("");
+    const targetItem = res.queue.find((x) => x.id === res.activeId);
+    if (targetItem) activateQueueItem(targetItem, res.queue);
+  }
+  function activateQueueItem(item: QueueItem, list = queue) {
+    if (item.design) {
+      seq.current++;
+      E("");
+      void clear();
+      O(initial);
+      A(false);
+      S(-1);
+      V(true);
+      setCoverageView(false);
+      setCovFilter("all");
+      setActiveId(item.id);
+      D(item.design);
+      cropped(!!item.record?.region);
+      R(item.record);
+      F("已核实");
+      copy(false);
+      M("");
+      P(undefined);
+      return;
+    }
+    if (item.board) {
+      void task("读取画板与图层", async () => {
+        const d = await fetchBoardDesign(item.board!);
+        const next = list.map((x) =>
+          x.id === item.id ? { ...x, design: d } : x,
+        );
+        setQueue(next);
+        setActiveId(item.id);
+        D(d);
+        cropped(false);
+        R(item.record);
+        F("已核实");
+        copy(false);
+        S(-1);
+        V(true);
+        M("");
+      });
+    }
+  }
+  function deleteQueueItem(itemId: string) {
+    const res = removeQueueItem(queue, itemId, activeId);
+    setQueue(res.queue);
+    if (!res.activeId) {
+      setActiveId(undefined);
+      D(undefined);
+      R(undefined);
+      void clear();
+      O(initial);
+      return;
+    }
+    if (res.activeId !== activeId) {
+      const next = res.queue.find((x) => x.id === res.activeId);
+      if (next) activateQueueItem(next, res.queue);
+    }
   }
   async function settings(edit = true) {
     const { config } = (await chrome.storage.local.get("config")) as {
@@ -433,6 +570,9 @@ function App() {
   }
   async function save(result: RecordQA) {
     R(result);
+    if (activeId) {
+      setQueue((prev) => recordQueueResult(prev, activeId, result));
+    }
     const report = completed([result])[0];
     F(
       report?.issues.length && !report.issues.some(verified)
@@ -441,7 +581,6 @@ function App() {
           ? "轮播"
           : "已核实",
     );
-    ignore(new Set());
     copy(false);
     S(-1);
     V(true);
@@ -482,12 +621,21 @@ function App() {
   }, [record, filter, visible, ignored, coverageView, covFilter]);
   function exportReport() {
     void task("导出中", async () => {
-      if (!record) return;
-      const blob = await exportHtml(record, ignored);
+      const multi = auditedEntries.length > 1;
+      if (!multi && !record) return;
+      const blob = multi
+        ? await exportHtml(
+            auditedEntries.map(({ record: r, ignored: ign }) => ({
+              record: r,
+              ignored: ign,
+            })),
+          )
+        : await exportHtml(record!, ignored);
       const url = URL.createObjectURL(blob),
         a = document.createElement("a");
-      a.download =
-        record.name.replace(/[^\w\u4e00-\u9fff-]/g, "_") + "-走查报告.html";
+      a.download = multi
+        ? "多页走查报告-" + auditedEntries.length + "页.html"
+        : record!.name.replace(/[^\w\u4e00-\u9fff-]/g, "_") + "-走查报告.html";
       a.href = url;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -547,20 +695,74 @@ function App() {
       </header>
       <section className="source">
         <button className="pick" disabled={!!busy} onClick={openBoards}>
-          <i>{design && !design.board ? <Picture /> : <Gem />}</i>
+          <i>
+            {design?.sourceKind === "web" ? (
+              <Globe />
+            ) : design && !design.board ? (
+              <Picture />
+            ) : (
+              <Gem />
+            )}
+          </i>
           <span>
-            <b>{design?.name || "选择 Sketch 画板"}</b>
+            <b>{design?.name || "选择 Sketch 画板 / 网页基准"}</b>
             <small>
               {design
                 ? design.width +
                   " × " +
                   design.height +
-                  (design.board ? " · Sketch" : " · 图片")
-                : "或拖入、粘贴 PNG / JPG / WebP"}
+                  (design.sourceKind === "web"
+                    ? " · 网页基准"
+                    : design.board
+                      ? " · Sketch"
+                      : " · 图片")
+                : "支持多画板队列、抓取网页基准或拖入图片"}
             </small>
           </span>
           <ChevronDown />
         </button>
+        {queue.length > 1 && (
+          <div className="queueBar">
+            <div className="queueHead">
+              <span>
+                多页走查队列 · 已走查 {auditedEntries.length}/{queue.length}
+              </span>
+              <button type="button" disabled={!!busy} onClick={openBoards}>
+                <Plus size={12} />
+                添加页
+              </button>
+            </div>
+            <div className="queueList">
+              {queue.map((item) => (
+                <div
+                  key={item.id}
+                  className="queueChip"
+                  data-active={item.id === activeId}
+                >
+                  <button
+                    type="button"
+                    className="queuePick"
+                    disabled={!!busy}
+                    title={item.name}
+                    onClick={() => activateQueueItem(item)}
+                  >
+                    <i className="dot" data-done={!!item.record} />
+                    <span>{item.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="queueDel"
+                    title="移出队列"
+                    disabled={!!busy}
+                    onClick={() => deleteQueueItem(item.id)}
+                  >
+                    <X />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <button
           className="primary"
           disabled={!!busy || !design}
@@ -596,13 +798,25 @@ function App() {
           </strong>
 
           <span />
-          {done && (
+          {(done || auditedEntries.length > 0) && (
             <button
               className="copy"
-              disabled={!!busy || !counts("已核实").length}
+              disabled={
+                !!busy ||
+                (auditedEntries.length > 1
+                  ? !handoffBatch(auditedEntries)
+                  : !done || !counts("已核实").length)
+              }
               onClick={async () => {
                 try {
-                  await navigator.clipboard.writeText(handoff(done, ignored));
+                  const text =
+                    auditedEntries.length > 1
+                      ? handoffBatch(auditedEntries)
+                      : done
+                        ? handoff(done, ignored)
+                        : "";
+                  if (!text) return;
+                  await navigator.clipboard.writeText(text);
                   copy(true);
                   setTimeout(() => copy(false), 2200);
                 } catch (e) {
@@ -611,7 +825,11 @@ function App() {
               }}
             >
               <Copy size={14} />
-              {copied ? "已复制" : "复制研发清单"}
+              {copied
+                ? "已复制"
+                : auditedEntries.length > 1
+                  ? "复制全部清单 (" + auditedEntries.length + "页)"
+                  : "复制研发清单"}
             </button>
           )}
           {done && !!done.coverage?.items?.length && (
@@ -691,7 +909,7 @@ function App() {
                 "P2",
                 "待确认",
                 ...(done.states.length ? ["轮播"] : []),
-                ...(ignored.size ? ["已忽略"] : []),
+                ...(ignored.size ? ["已隐藏"] : []),
               ].map((k) => (
                 <button
                   key={k}
@@ -708,6 +926,14 @@ function App() {
               ))}
             </nav>
             <div className="issues" key={filter}>
+              {filter === "已隐藏" && ignored.size > 0 && (
+                <div className="hiddenBar">
+                  <span>已隐藏 {ignored.size} 项（不计入清单与导出）</span>
+                  <button type="button" onClick={restoreAll}>
+                    全部恢复
+                  </button>
+                </div>
+              )}
               {!shown.length && (
                 <div className="blank">
                   <Check />
@@ -716,81 +942,87 @@ function App() {
                     : "当前范围暂无差异"}
                 </div>
               )}
-              {shown.map(({ f, mark, rows }, i) => (
-                <div
-                  className={selected === i ? "detail" : ""}
-                  key={itemKey(f)}
-                >
-                  <button
-                    className="issue"
-                    aria-pressed={selected === i}
-                    key={i}
-                    disabled={!!busy}
-                    onClick={(e) => {
-                      E("");
-                      const next = selected === i ? -1 : i;
-                      S(next);
-                      if (record && target.current && filter !== "已忽略") {
-                        V(true);
-                        draw(next, options, true).catch(fail);
-                      } else if (record && filter !== "已忽略")
-                        active()
-                          .then((tab) => {
-                            if (tab.url === record.url) {
-                              V(true);
-                              return draw(next, options, true);
-                            }
-                          })
-                          .catch((e) => console.warn("仅显示本地对照", e));
-                      const row = e.currentTarget.parentElement!;
-                      requestAnimationFrame(() =>
-                        row.scrollIntoView({ block: "nearest" }),
-                      );
-                    }}
+              {shown.map(({ f, mark, rows }, i) => {
+                const key = itemKey(f);
+                const isHidden = ignored.has(key);
+                return (
+                  <div
+                    className={selected === i ? "detail" : ""}
+                    key={key}
                   >
-                    <em data-level={f.priority}>{f.priority}</em>
-                    <span>
-                      <b>{f.title}</b>
-                      {rows.length ? (
-                        rows
-                          .slice(0, selected === i ? undefined : 1)
-                          .map((r, j) => (
-                            <small key={j}>
-                              {r.label} · 设计 {r.design}　实测 {r.actual}{" "}
-                              <u>{r.delta}</u>
-                            </small>
-                          ))
-                      ) : (
-                        <small>{mark.detail}</small>
-                      )}
-                      {selected === i && rows.length > 0 && (
-                        <small>{f.advice}</small>
-                      )}
-                    </span>
-                    <ChevronRight />
-                  </button>
-                  {selected === i && (
-                    <>
-                      <Detail d={done.design} a={done.actual} f={f} />
+                    <div className="issueRow">
                       <button
-                        className="reviewAction"
-                        onClick={() => {
-                          const key = itemKey(f),
-                            next = new Set(ignored);
-                          if (next.has(key)) next.delete(key);
-                          else next.add(key);
-                          ignore(next);
-                          copy(false);
-                          S(-1);
-                          if (filter === "已忽略" && !next.size) F("已核实");
+                        className="issue"
+                        aria-pressed={selected === i}
+                        disabled={!!busy}
+                        onClick={(e) => {
+                          E("");
+                          const next = selected === i ? -1 : i;
+                          S(next);
+                          if (record && target.current && filter !== "已隐藏") {
+                            V(true);
+                            draw(next, options, true).catch(fail);
+                          } else if (record && filter !== "已隐藏")
+                            active()
+                              .then((tab) => {
+                                if (tab.url === record.url) {
+                                  V(true);
+                                  return draw(next, options, true);
+                                }
+                              })
+                              .catch((e) => console.warn("仅显示本地对照", e));
+                          const row = e.currentTarget.parentElement!;
+                          requestAnimationFrame(() =>
+                            row.scrollIntoView({ block: "nearest" }),
+                          );
                         }}
                       >
-                        {ignored.has(itemKey(f)) ? "恢复此项" : "忽略此项"}
+                        <em data-level={f.priority}>{f.priority}</em>
+                        <span>
+                          <b>{f.title}</b>
+                          {rows.length ? (
+                            rows
+                              .slice(0, selected === i ? undefined : 1)
+                              .map((r, j) => (
+                                <small key={j}>
+                                  {r.label} · 设计 {r.design}　实测 {r.actual}{" "}
+                                  <u>{r.delta}</u>
+                                </small>
+                              ))
+                          ) : (
+                            <small>{mark.detail}</small>
+                          )}
+                          {selected === i && rows.length > 0 && (
+                            <small>{f.advice}</small>
+                          )}
+                        </span>
+                        <ChevronRight />
                       </button>
-                    </>
-                  )}
-                </div>
-              ))}
+                      <button
+                        type="button"
+                        className="issueHide"
+                        disabled={!!busy}
+                        title={isHidden ? "恢复此项" : "隐藏此项"}
+                        aria-label={isHidden ? "恢复此项" : "隐藏此项"}
+                        onClick={() => toggleIgnore(key)}
+                      >
+                        {isHidden ? <RotateCcw /> : <EyeOff />}
+                      </button>
+                    </div>
+                    {selected === i && (
+                      <>
+                        <Detail d={done.design} a={done.actual} f={f} />
+                        <button
+                          className="reviewAction"
+                          onClick={() => toggleIgnore(key)}
+                        >
+                          {isHidden ? "恢复此项" : "隐藏此项"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
               {!!done.coverage?.notices?.length && (
                 <details className="confidence">
                   <summary>
@@ -886,11 +1118,13 @@ function App() {
         )}
         <button
           className="export"
-          disabled={!record || !!busy}
+          disabled={(!record && !auditedEntries.length) || !!busy}
           onClick={exportReport}
         >
           <Download />
-          导出 HTML 报告
+          {auditedEntries.length > 1
+            ? "导出多页 HTML 报告 (" + auditedEntries.length + "页)"
+            : "导出 HTML 报告"}
         </button>
       </footer>
       {modal && (
@@ -940,7 +1174,10 @@ function App() {
                     if (tab.url !== picked.url)
                       throw Error("网页已切换，请重新点选");
                     const local = await cut(design, r);
-                    if (design.board && !local.boxes.length)
+                    if (
+                      (design.board || design.sourceKind === "web") &&
+                      !local.boxes.length
+                    )
                       throw Error("框内没有完整图层，请扩大范围");
                     local.name = design.name + " · 局部";
                     const result = await examine(
@@ -973,14 +1210,24 @@ function App() {
                   </>
                 ) : (
                   <>
-                    <button
-                      className="export"
-                      onClick={() => file.current?.click()}
-                      disabled={!!busy}
-                    >
-                      <Upload />
-                      从电脑选择图片
-                    </button>
+                    <div className="sourceBtns">
+                      <button
+                        className="export"
+                        onClick={captureWebDesign}
+                        disabled={!!busy}
+                      >
+                        <Globe />
+                        抓取网页为基准
+                      </button>
+                      <button
+                        className="export"
+                        onClick={() => file.current?.click()}
+                        disabled={!!busy}
+                      >
+                        <Upload />
+                        从电脑选图片
+                      </button>
+                    </div>
                     <div className="row">
                       <Search />
                       <input
@@ -1007,38 +1254,108 @@ function App() {
                         <small>
                           {boards.length
                             ? "未找到画板"
-                            : "请打开 Sketch 文稿并启用 MCP 服务"}
+                            : "请打开 Sketch 文稿并启用 MCP 服务，或直接抓取当前网页作基准"}
                         </small>
                       )}
                       {Array.from(docs, ([id, doc]) => (
                         <details key={id} open={!!q || docs.size === 1}>
                           <summary>{doc.name}</summary>
-                          {Array.from(doc.pages, ([pid, page]) => (
-                            <details
-                              key={pid}
-                              open={!!q || doc.pages.size === 1}
-                            >
-                              <summary>
-                                {page.name} · {page.items.length}
-                              </summary>
-                              {page.items.map((b) => (
-                                <button
-                                  key={b.board}
-                                  disabled={!!busy}
-                                  onClick={() => board(b)}
-                                >
-                                  <span>{b.name}</span>
-                                  <small>
-                                    {Math.round(b.width)} ×{" "}
-                                    {Math.round(b.height)}
-                                  </small>
-                                </button>
-                              ))}
-                            </details>
-                          ))}
+                          {Array.from(doc.pages, ([pid, page]) => {
+                            const st = pageSelectionState(
+                              page.items,
+                              pickedBoards,
+                            );
+                            return (
+                              <details
+                                key={pid}
+                                open={!!q || doc.pages.size === 1}
+                              >
+                                <summary className="treePageSummary">
+                                  <input
+                                    type="checkbox"
+                                    checked={st.state === "all"}
+                                    ref={(el) => {
+                                      if (el)
+                                        el.indeterminate =
+                                          st.state === "partial";
+                                    }}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={() => {
+                                      setPickedBoards((prev) => {
+                                        const next = new Set(prev);
+                                        const selectAll = st.state !== "all";
+                                        for (const item of page.items) {
+                                          const k = boardKey(item);
+                                          if (selectAll) next.add(k);
+                                          else next.delete(k);
+                                        }
+                                        return next;
+                                      });
+                                    }}
+                                  />
+                                  <span>
+                                    {page.name} ·{" "}
+                                    {st.selected > 0
+                                      ? st.selected + "/" + st.total
+                                      : st.total}
+                                  </span>
+                                </summary>
+                                {page.items.map((b) => {
+                                  const k = boardKey(b);
+                                  const checked = pickedBoards.has(k);
+                                  return (
+                                    <div key={b.board} className="treeBoardRow">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={!!busy}
+                                        onChange={() => {
+                                          setPickedBoards((prev) => {
+                                            const next = new Set(prev);
+                                            if (next.has(k)) next.delete(k);
+                                            else next.add(k);
+                                            return next;
+                                          });
+                                        }}
+                                      />
+                                      <button
+                                        disabled={!!busy}
+                                        onClick={() => board(b)}
+                                      >
+                                        <span>{b.name}</span>
+                                        <small>
+                                          {Math.round(b.width)} ×{" "}
+                                          {Math.round(b.height)}
+                                        </small>
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </details>
+                            );
+                          })}
                         </details>
                       ))}
                     </div>
+                    {pickedBoards.size > 0 && (
+                      <div className="queueCommitBar">
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={!!busy}
+                          onClick={commitSelectedBoards}
+                        >
+                          加入走查队列 ({pickedBoards.size})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!busy}
+                          onClick={() => setPickedBoards(new Set())}
+                        >
+                          清空
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </>
