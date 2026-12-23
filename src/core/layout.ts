@@ -18,6 +18,7 @@ export type Decision = {
   target?: Box;
   slot?: Slot;
   fluid?: boolean;
+  dynamicText?: boolean;
   checkState?: boolean;
   textChecked?: boolean;
   caption?: string;
@@ -261,12 +262,20 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
     const r = multi
       ? left.length === right.length
         ? right[index]
-        : right.find(
-            (b) =>
-              !claimed.has(b) &&
-              Math.abs(l.x - b.x) < 12 &&
-              Math.abs(l.width - b.width) < 20,
-          )
+        : l === main
+          ? right
+              .filter((b) => !claimed.has(b) && b.width >= a.width * 0.35)
+              .sort((x, y) => area(y) - area(x))[0]
+          : right.find(
+              (b) =>
+                !claimed.has(b) &&
+                (Math.abs(l.x - b.x) < 12 ||
+                  (index === zones.length - 1 &&
+                    Math.abs(
+                      l.x + l.width - d.width - (b.x + b.width - a.width),
+                    ) < 12)) &&
+                Math.abs(l.width - b.width) < 20,
+            )
       : full(a);
     const D = inZone(d, l);
     if (!r) {
@@ -427,13 +436,168 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
             : painted.length === 1
               ? painted[0]
               : undefined;
-        if (b)
+        if (b) {
           matched.set(b, {
             target: v,
             confidence: "verified",
             zone: name,
             fluid: b.width >= l.width * 0.83,
           });
+          used.add(v);
+        }
+      }
+      // Dynamic text in anchored zones (e.g., "消息13" vs "消息", or username/tenant labels):
+      // skip text-copy errors while still verifying fontSize, color, weight, and lineHeight.
+      const baseText = (value?: string) =>
+        value
+          ? compact(value).replace(/[0-9·•.,:()（）[\]【】+\-]/g, "")
+          : "";
+      const freeTextA = () =>
+        A.filter((v) => !used.has(v) && v.kind === "text" && !!v.text);
+      const isAnchoredZone = multi && (l !== main || !!edge);
+      if (multi) {
+        for (const b of D) {
+          if (
+            locked.has(b) ||
+            ambiguous.has(b) ||
+            matched.has(b) ||
+            b.kind !== "text" ||
+            !b.text
+          )
+            continue;
+          const stem = baseText(b.text);
+          if (stem.length < 2) continue;
+          const byStem = freeTextA().filter(
+            (v) =>
+              baseText(v.text) === stem &&
+              Math.abs(v.x - r.x - (b.x - l.x)) <= 24 &&
+              Math.abs(v.y - r.y - (b.y - l.y)) <= 36,
+          );
+          if (byStem.length === 1) {
+            const v = byStem[0];
+            matched.set(b, {
+              target: v,
+              confidence: "verified",
+              zone: name,
+              fluid: true,
+              dynamicText: true,
+            });
+            used.add(v);
+          }
+        }
+      }
+      if (isAnchoredZone) {
+        for (const b of D) {
+          if (
+            locked.has(b) ||
+            ambiguous.has(b) ||
+            matched.has(b) ||
+            b.kind !== "text" ||
+            !b.text
+          )
+            continue;
+          const dyTop = b.y - l.y;
+          const dyBot = l.height - dyTop - b.height;
+          const bottomAnchored = midY(b) - l.y >= l.height * 0.65;
+          const bySlot = freeTextA().filter((v) => {
+            const vyTop = v.y - r.y;
+            const vyBot = r.height - vyTop - v.height;
+            const deltaY = bottomAnchored
+              ? Math.min(Math.abs(dyTop - vyTop), Math.abs(dyBot - vyBot))
+              : Math.abs(dyTop - vyTop);
+            return (
+              Math.abs(v.x - r.x - (b.x - l.x)) <= 12 &&
+              deltaY <= 8 &&
+              Math.abs(b.height - v.height) <= Math.max(6, b.height * 0.35)
+            );
+          });
+          if (bySlot.length === 1) {
+            const v = bySlot[0];
+            matched.set(b, {
+              target: v,
+              confidence: "verified",
+              zone: name,
+              fluid: true,
+              dynamicText: true,
+            });
+            used.add(v);
+          }
+        }
+      }
+      // Collapsed icon-only sidebar: align ordered outer icons with a shared vertical offset.
+      if (multi && l !== main && !edge && l.width <= 120) {
+        const outerIcons = (list: Box[]) =>
+          list
+            .filter(
+              (b) =>
+                b.kind === "icon" &&
+                !list.some(
+                  (k) =>
+                    k !== b &&
+                    k.kind === "icon" &&
+                    inside(b, k) &&
+                    (area(k) > area(b) ||
+                      (area(k) === area(b) && k.key < b.key)),
+                ),
+            )
+            .sort((x, y) => x.y - y.y);
+        const dIcons = outerIcons(D).filter(
+          (b) => !locked.has(b) && !matched.has(b) && !inTools(b),
+        );
+        const aIcons = outerIcons(A).filter((v) => !used.has(v));
+        const split = (list: Box[], frame: Frame) => [
+          list.filter((b) => midY(b) - frame.y < frame.height * 0.7),
+          list.filter((b) => midY(b) - frame.y >= frame.height * 0.7),
+        ];
+        const [dTop, dBot] = split(dIcons, l);
+        const [aTop, aBot] = split(aIcons, r);
+        for (const [dGroup, aGroup, bottom] of [
+          [dTop, aTop, false],
+          [dBot, aBot, true],
+        ] as const) {
+          if (
+            dGroup.length < 2 ||
+            aGroup.length < 2 ||
+            Math.abs(dGroup.length - aGroup.length) > (dGroup.length >= 4 ? 1 : 0)
+          )
+            continue;
+          const n = Math.min(dGroup.length, aGroup.length);
+          const shifts = Array.from({ length: n }, (_, i) => {
+            const b = dGroup[i],
+              v = aGroup[i];
+            return bottom
+              ? r.y + r.height - v.y - v.height - (l.y + l.height - b.y - b.height)
+              : v.y - r.y - (b.y - l.y);
+          }).sort((x, y) => x - y);
+          const median = shifts[Math.floor(shifts.length / 2)];
+          if (Math.abs(median) > 24) continue;
+          for (let i = 0; i < n; i++) {
+            const b = dGroup[i],
+              v = aGroup[i];
+            if (matched.has(b) || used.has(v)) continue;
+            const shiftErr = Math.abs(
+              (bottom
+                ? r.y + r.height - v.y - v.height - (l.y + l.height - b.y - b.height)
+                : v.y - r.y - (b.y - l.y)) - median,
+            );
+            const xErr = Math.abs(v.x - r.x - (b.x - l.x));
+            const sizeRatio = Math.max(
+              b.width / v.width,
+              v.width / b.width,
+              b.height / v.height,
+              v.height / b.height,
+            );
+            if (shiftErr <= 10 && xErr <= 12 && sizeRatio <= 1.35) {
+              matched.set(b, {
+                target: v,
+                confidence: "verified",
+                zone: name,
+                fluid: false,
+              });
+              used.add(v);
+            }
+          }
+        }
       }
       // Count each icon once even when Sketch exposes every vector path.
       const anchors = D.filter(

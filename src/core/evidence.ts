@@ -649,7 +649,7 @@ export function inspect(
           (p === "text" &&
             box.text &&
             match.text &&
-            differentScript(box.text, match.text)))
+            (decision?.dynamicText || differentScript(box.text, match.text))))
       )
         continue;
       const a = expected[p],
