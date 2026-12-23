@@ -1304,7 +1304,11 @@ function App() {
                                   const k = boardKey(b);
                                   const checked = pickedBoards.has(k);
                                   return (
-                                    <div key={b.board} className="treeBoardRow">
+                                    <div
+                                      key={b.board}
+                                      className="treeBoardRow"
+                                      data-selected={checked}
+                                    >
                                       <input
                                         type="checkbox"
                                         checked={checked}

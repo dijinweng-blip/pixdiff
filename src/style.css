@@ -791,9 +791,14 @@ article label input {
 }
 .treePageSummary input[type="checkbox"],
 .treeBoardRow input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  appearance: auto;
+  width: 15px;
+  height: 15px;
+  padding: 0;
   margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   accent-color: var(--blue);
   flex-shrink: 0;
   cursor: pointer;
@@ -803,6 +808,10 @@ article label input {
   align-items: center;
   gap: 6px;
   padding-left: 10px;
+  border-radius: 7px;
+}
+.treeBoardRow[data-selected="true"] {
+  background: var(--sel);
 }
 .treeBoardRow button {
   flex: 1;
@@ -818,4 +827,5 @@ article label input {
 .queueCommitBar .primary {
   flex: 1;
   height: 34px;
+  margin-top: 0;
 }
