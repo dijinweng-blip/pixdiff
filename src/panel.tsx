@@ -126,6 +126,7 @@ function App() {
           record: item.record,
           reviewed: completed([item.record])[0],
           ignored: new Set(item.ignored),
+          url: item.record.url,
         }))
         .filter((e) => !!e.reviewed),
     [queue],
@@ -801,6 +802,7 @@ function App() {
           {(done || auditedEntries.length > 0) && (
             <button
               className="copy"
+              title="复制可直接粘贴给 Cursor / Codex / Claude Code 的结构化修复指令"
               disabled={
                 !!busy ||
                 (auditedEntries.length > 1
@@ -813,7 +815,7 @@ function App() {
                     auditedEntries.length > 1
                       ? handoffBatch(auditedEntries)
                       : done
-                        ? handoff(done, ignored)
+                        ? handoff(done, ignored, record?.url)
                         : "";
                   if (!text) return;
                   await navigator.clipboard.writeText(text);
@@ -828,8 +830,8 @@ function App() {
               {copied
                 ? "已复制"
                 : auditedEntries.length > 1
-                  ? "复制全部清单 (" + auditedEntries.length + "页)"
-                  : "复制研发清单"}
+                  ? "复制全部修复指令 (" + auditedEntries.length + "页)"
+                  : "复制 AI 修复指令"}
             </button>
           )}
           {done && !!done.coverage?.items?.length && (
