@@ -524,17 +524,25 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
           }
         }
       }
-      // Collapsed icon-only sidebar: align ordered outer icons with a shared vertical offset.
+      // Collapsed icon-only sidebar: align icon/button items by shared top/bottom vertical offset,
+      // tolerating extra tenant app icons in the live browser without requiring identical counts.
       if (multi && l !== main && !edge && l.width <= 120) {
+        const iconLike = (b: Box) =>
+          b.kind === "icon" ||
+          ((b.kind === "image" || (b.kind === "container" && (b.background || b.radius))) &&
+            b.width >= 14 &&
+            b.width <= 48 &&
+            b.height >= 14 &&
+            b.height <= 48);
         const outerIcons = (list: Box[]) =>
           list
             .filter(
               (b) =>
-                b.kind === "icon" &&
+                iconLike(b) &&
                 !list.some(
                   (k) =>
                     k !== b &&
-                    k.kind === "icon" &&
+                    iconLike(k) &&
                     inside(b, k) &&
                     (area(k) > area(b) ||
                       (area(k) === area(b) && k.key < b.key)),
@@ -546,56 +554,65 @@ export function layoutPlan(d: Capture, a: Capture): Plan | undefined {
         );
         const aIcons = outerIcons(A).filter((v) => !used.has(v));
         const split = (list: Box[], frame: Frame) => [
-          list.filter((b) => midY(b) - frame.y < frame.height * 0.7),
-          list.filter((b) => midY(b) - frame.y >= frame.height * 0.7),
+          list.filter((b) => midY(b) - frame.y < frame.height * 0.75),
+          list.filter((b) => midY(b) - frame.y >= frame.height * 0.75),
         ];
         const [dTop, dBot] = split(dIcons, l);
         const [aTop, aBot] = split(aIcons, r);
+        const relY = (b: Box, frame: Frame, bottom: boolean) =>
+          bottom ? frame.y + frame.height - b.y - b.height : b.y - frame.y;
         for (const [dGroup, aGroup, bottom] of [
           [dTop, aTop, false],
           [dBot, aBot, true],
         ] as const) {
-          if (
-            dGroup.length < 2 ||
-            aGroup.length < 2 ||
-            Math.abs(dGroup.length - aGroup.length) > (dGroup.length >= 4 ? 1 : 0)
-          )
-            continue;
-          const n = Math.min(dGroup.length, aGroup.length);
-          const shifts = Array.from({ length: n }, (_, i) => {
-            const b = dGroup[i],
-              v = aGroup[i];
-            return bottom
-              ? r.y + r.height - v.y - v.height - (l.y + l.height - b.y - b.height)
-              : v.y - r.y - (b.y - l.y);
-          }).sort((x, y) => x - y);
-          const median = shifts[Math.floor(shifts.length / 2)];
-          if (Math.abs(median) > 24) continue;
-          for (let i = 0; i < n; i++) {
-            const b = dGroup[i],
-              v = aGroup[i];
-            if (matched.has(b) || used.has(v)) continue;
-            const shiftErr = Math.abs(
-              (bottom
-                ? r.y + r.height - v.y - v.height - (l.y + l.height - b.y - b.height)
-                : v.y - r.y - (b.y - l.y)) - median,
-            );
-            const xErr = Math.abs(v.x - r.x - (b.x - l.x));
-            const sizeRatio = Math.max(
-              b.width / v.width,
-              v.width / b.width,
-              b.height / v.height,
-              v.height / b.height,
-            );
-            if (shiftErr <= 10 && xErr <= 12 && sizeRatio <= 1.35) {
-              matched.set(b, {
-                target: v,
-                confidence: "verified",
-                zone: name,
-                fluid: false,
-              });
-              used.add(v);
+          if (!dGroup.length || !aGroup.length) continue;
+          const offsets = new Set<number>([0]);
+          for (const b of dGroup.slice(0, 3)) {
+            for (const v of aGroup.slice(0, 4)) {
+              const dy = relY(v, r, bottom) - relY(b, l, bottom);
+              if (Math.abs(dy) <= 28) offsets.add(Math.round(dy));
             }
+          }
+          let bestPairs: [Box, Box][] = [];
+          for (const dy of offsets) {
+            const taken = new Set<Box>();
+            const pairsNow: [Box, Box][] = [];
+            for (const b of dGroup) {
+              const targetY = relY(b, l, bottom) + dy;
+              const hits = aGroup
+                .filter((v) => {
+                  if (taken.has(v)) return false;
+                  const yErr = Math.abs(relY(v, r, bottom) - targetY);
+                  const xErr = Math.abs(v.x - r.x - (b.x - l.x));
+                  const sizeRatio = Math.max(
+                    b.width / v.width,
+                    v.width / b.width,
+                    b.height / v.height,
+                    v.height / b.height,
+                  );
+                  return yErr <= 10 && xErr <= 14 && sizeRatio <= 1.45;
+                })
+                .sort(
+                  (u, w) =>
+                    Math.abs(relY(u, r, bottom) - targetY) -
+                    Math.abs(relY(w, r, bottom) - targetY),
+                );
+              if (hits[0]) {
+                taken.add(hits[0]);
+                pairsNow.push([b, hits[0]]);
+              }
+            }
+            if (pairsNow.length > bestPairs.length) bestPairs = pairsNow;
+          }
+          for (const [b, v] of bestPairs) {
+            if (matched.has(b) || used.has(v)) continue;
+            matched.set(b, {
+              target: v,
+              confidence: "verified",
+              zone: name,
+              fluid: false,
+            });
+            used.add(v);
           }
         }
       }
