@@ -31,7 +31,8 @@ export async function examine(
     model: config?.model,
   };
   const pair = asPair(record);
-  const local = design.board
+  const structured = Boolean(design.board || design.sourceKind === "web");
+  const local = structured
     ? await auditLocal(pair, signal).catch((error) => {
         if (!(error instanceof NoMatchError)) throw error;
         if (!config) throw error;

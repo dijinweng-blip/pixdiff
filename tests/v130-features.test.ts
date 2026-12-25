@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseCapture } from "../src/core/evidence";
 import { auditLocal } from "../src/core/local-audit";
 import { completed } from "../src/core/scope";
-import { handoffBatch, itemKey } from "../src/handoff";
+import { handoff, handoffBatch, itemKey } from "../src/handoff";
 import { exportHtml } from "../src/export";
 import {
   boardKey,
@@ -17,7 +17,7 @@ import {
   webDesignFromCapture,
 } from "../src/queue";
 import type { Board } from "../src/core/session";
-import type { RecordQA } from "../src/review";
+import { examine, type RecordQA } from "../src/review";
 
 const blankImg =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -241,4 +241,25 @@ test("单条问题隐藏/恢复与多页研发清单、多页 HTML 报告联动�
 
   q = restoreAllHidden(q, id1);
   assert.equal(q[0].ignored.length, 0);
+});
+
+test("网页基准经实际走查入口生成带 DOM 选择器和目标值的已核实指令", async () => {
+  const design = webDesignFromCapture(
+    makeCapture(24, 18, "#111827", 8),
+    "工作台原型",
+    localOrigin + "/prototype",
+  );
+  const actual = makeCapture(18, 18, "#111827", 8);
+  actual.boxes[0].selector = "body>:nth-child(1)";
+  const result = await examine(
+    design,
+    actual,
+    devOrigin + "/dashboard",
+    new AbortController().signal,
+  );
+  const [review] = completed([result]);
+  const text = handoff(review, new Set(), result.url);
+  assert.match(text, /P1 · 1 项/);
+  assert.match(text, /DOM `body>:nth-child\(1\)`/);
+  assert.match(text, /字号 24\s*px → 18\s*px（改为 24\s*px）/);
 });
