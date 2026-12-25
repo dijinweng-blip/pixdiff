@@ -672,7 +672,7 @@ function App() {
       />
       <header>
         <Gem className="logo" />
-        <strong>Sketch 走查</strong>
+        <strong>UI 像素走查</strong>
         <span />
         <button
           title="历史记录"
