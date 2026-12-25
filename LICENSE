@@ -1,21 +1,40 @@
-MIT License
+UI 像素走查 非商业使用许可协议（第 1 版）
+UI Pixel QA Non-Commercial License 1.0
 
-Copyright (c) 2026 basketikun
+版权所有 © 2026 翁迪进（dijinweng-blip）
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+一、适用范围
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+本协议适用于随附本协议发布的「UI 像素走查」扩展及其源代码、构建产物、文档和素材中，许可人翁迪进享有并有权授权的部分。第三方组件按各自许可条款使用，不受本协议新增限制。此前已依其他许可合法取得的权利不受本协议影响。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+二、免费非商业使用
+
+许可人授予你一项全球范围、非独占、免费的许可，允许你出于非商业目的使用、复制、研究、修改本软件，并免费分发原版或修改版。例如，个人学习、非营利教学、非商业研究和不涉及商业用途的个人项目均可适用。
+
+非商业用途不得以获取报酬、商业利益或经营收益为目的，也不得涉及第三条所列情形。是否免费提供软件本身，不能单独决定某项使用是否属于非商业用途。
+
+三、商业使用须事先取得书面授权
+
+下列用途均须事先取得许可人的书面商业授权，包括但不限于：
+
+1. 企业内部使用，包括员工或承包商为企业进行的研发、设计、测试、验收、培训和内部评估，即使不对外收费。
+2. 用于付费客户项目，包括个人接单、外包、咨询、代开发和有偿交付，即使未单独收取本软件的费用。
+3. 销售、出租、收费分发原版或修改版，或将本软件的全部或部分功能集成到商业产品、付费服务、商业平台或以广告等方式获利的服务中。
+4. 其他以获得商业利益为目的的使用、修改或分发。
+
+可通过项目仓库联系许可人申请授权：
+https://github.com/dijinweng-blip/ui-pixel-qa-extension/issues
+
+申请时请说明使用主体、用途和预计使用范围，无需公开客户信息或商业机密。提交申请或未收到回复不代表已获授权。另行签订的书面商业授权在其约定范围内优先适用。
+
+四、修改与分发
+
+分发原版或修改版时，须随附本协议全文，保留原有版权声明和适用的第三方许可声明。分发修改版时，还须清楚标明修改内容和日期。不得以其他条款向接收者授予超出本协议范围的原软件使用权，也不得暗示修改版获得许可人认可。
+
+五、权利保留与终止
+
+未明确授予的权利由相应权利人保留。本协议不限制适用法律规定的、无需许可即可行使的权利。违反本协议时，本协议授予的权利自动终止。除非另获许可，你应停止依据本协议进行的使用、修改和分发。
+
+六、免责声明
+
+本软件按现状提供。在适用法律允许的范围内，许可人不保证软件无错误、适合特定用途或走查结果完全准确，也不对因使用或无法使用本软件造成的损失承担责任。依法不得免除或限制的责任除外。

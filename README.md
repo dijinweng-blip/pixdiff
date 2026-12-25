@@ -77,4 +77,5 @@ npm run release
 ## 隐私与许可
 
 - **隐私政策**：详见 [`PRIVACY.md`](./PRIVACY.md)（默认 100% 本地离线运行，不收集任何个人数据）。
-- **开源许可**：本项目采用 [MIT License](./LICENSE)。本地检测与报告适配自 Infinite Canvas 的 MIT 授权代码（基线 `81e41ee`），第三方与打包依赖许可见 `public/THIRD_PARTY_NOTICES.txt` 与 `public/BUNDLED_LICENSES.txt`。
+- **使用许可**：© 2026 翁迪进（dijinweng-blip）。本项目采用[自定义非商业许可](./LICENSE)。个人学习、非商业研究及其他非商业用途可免费使用、修改和免费分发。分发时须保留许可和版权声明，修改版还须标明变更内容及日期。
+- **商业授权**：企业内部使用、付费客户项目、转售和商业集成均须事先取得书面授权。可通过 [GitHub Issues](https://github.com/dijinweng-blip/ui-pixel-qa-extension/issues) 联系作者。
