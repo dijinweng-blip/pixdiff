@@ -2,36 +2,57 @@ import type { Board } from "./core/session";
 import { listScript, properties } from "./scripts";
 type Part = { type: string; text?: string; mimeType?: string; data?: string };
 const limit = 96 * 1024 * 1024;
-export async function readBody(response: Response) {
-  if (!response.ok) throw Error("Sketch MCP 返回 HTTP " + response.status);
+export async function readBody(response: Response, id?: number) {
+  if (!response.ok) throw Error("MCP 返回 HTTP " + response.status);
   const stream = response.body?.getReader();
   if (!stream) return;
   let bytes = 0,
     data = "";
   const decoder = new TextDecoder();
+  const sse = response.headers
+    ?.get("content-type")
+    ?.includes("text/event-stream");
   while (true) {
     const { value, done } = await stream.read();
     if (done) break;
     bytes += value.length;
     if (bytes > limit) {
       await stream.cancel();
-      throw Error(
-        "Sketch 画板属性或图像响应超过 96 MB，请精简画板或分模块选择",
-      );
+      throw Error("MCP 响应超过 96 MB，请缩小选区");
     }
-    data += decoder.decode(value, { stream: true });
+    const chunk = decoder.decode(value, { stream: true });
+    data += chunk;
+    // A Streamable HTTP server may leave the stream open after our reply.
+    if (sse && chunk.includes("\n")) {
+      const events = data.split(/\r?\n\r?\n/);
+      data = events.pop()!;
+      for (const event of events) {
+        const result = parseRPC(event, id);
+        if (result !== undefined) {
+          await stream.cancel();
+          return result;
+        }
+      }
+    }
   }
   data += decoder.decode();
   if (!data.trim()) return;
-  return parseRPC(data);
+  return parseRPC(data, id);
 }
-export function parseRPC(data: string) {
-  const lines = data.split(/\r?\n/).filter((s) => s.startsWith("data:"));
-  const msg = JSON.parse(lines.length ? lines.at(-1)!.slice(5) : data);
-  if (msg.error) throw Error(msg.error.message);
-  if (msg.result?.isError)
-    throw Error(msg.result.content?.[0]?.text || "Sketch 执行失败");
-  return msg.result;
+export function parseRPC(data: string, id?: number) {
+  const raw = data.trim();
+  for (const event of raw.startsWith("{") ? [raw] : raw.split(/\r?\n\r?\n/)) {
+    const lines = event.split(/\r?\n/).filter((s) => s.startsWith("data:"));
+    if (!lines.length && !event.startsWith("{")) continue;
+    const msg = JSON.parse(
+      lines.length ? lines.map((s) => s.slice(5)).join("\n") : event,
+    );
+    if (id !== undefined && msg.id !== undefined && msg.id !== id) continue;
+    if (msg.error) throw Error(msg.error.message);
+    if (msg.result?.isError)
+      throw Error(msg.result.content?.[0]?.text || "MCP 执行失败");
+    if ("result" in msg) return msg.result;
+  }
 }
 export function unwrap(text = "") {
   const s = text.trim().replace(/^'|'$/g, "");
@@ -47,54 +68,7 @@ export async function sketch(target?: Board) {
   const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
   if (target && (!uuid.test(target.document) || !uuid.test(target.board)))
     throw Error("画板 ID 无效");
-  let seq = 0,
-    session = "";
-  const signal = AbortSignal.timeout(90000);
-  let endpoint = "http://localhost:31126/mcp";
-  async function rpc(method: string, params: object) {
-    const headers = new Headers({
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-    });
-    if (session) headers.set("Mcp-Session-Id", session);
-    const request = () =>
-      fetch(endpoint, {
-        method: "POST",
-        signal,
-        credentials: "omit",
-        redirect: "error",
-        headers,
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          ...(!method.startsWith("notifications/") && { id: ++seq }),
-          method,
-          params,
-        }),
-      });
-    const response = await request().catch((e) => {
-      if (
-        method !== "initialize" ||
-        signal.aborted ||
-        !(e instanceof TypeError)
-      )
-        throw e;
-      endpoint = "http://127.0.0.1:31126/mcp";
-      return request();
-    });
-    session = response.headers.get("Mcp-Session-Id") || session;
-    return readBody(response);
-  }
-  async function call(name: string, args: object): Promise<Part[]> {
-    const r = await rpc("tools/call", { name, arguments: args });
-    if (!Array.isArray(r?.content)) throw Error("Sketch MCP 响应无效");
-    return r.content;
-  }
-  await rpc("initialize", {
-    protocolVersion: "2025-03-26",
-    capabilities: {},
-    clientInfo: { name: "sketch-web-qa", version: "1.0.0" },
-  });
-  await rpc("notifications/initialized", {});
+  const call = await localTools("http://localhost:31126/mcp");
   await call("get_guide", { topic: "mcp" });
   await call("get_guide", { topic: "use" });
   const [result] = await call("run_code", {
@@ -135,4 +109,100 @@ export function screenshotPath(message: string) {
       message.trim(),
     );
   return m?.[1];
+}
+
+async function localTools(endpoint: string) {
+  let seq = 0,
+    session = "";
+  const signal = AbortSignal.timeout(
+    endpoint === "http://localhost:31126/mcp" ? 90000 : 20000,
+  );
+  let protocol = "";
+  async function rpc(method: string, params: object) {
+    const headers = new Headers({
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    });
+    if (session) headers.set("Mcp-Session-Id", session);
+    if (protocol) headers.set("MCP-Protocol-Version", protocol);
+    const request = () =>
+      fetch(endpoint, {
+        method: "POST",
+        signal,
+        credentials: "omit",
+        redirect: "error",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          ...(!method.startsWith("notifications/") && { id: ++seq }),
+          method,
+          params,
+        }),
+      });
+    const response = await request().catch((e) => {
+      if (
+        endpoint !== "http://localhost:31126/mcp" ||
+        method !== "initialize" ||
+        signal.aborted ||
+        !(e instanceof TypeError)
+      )
+        throw e;
+      endpoint = "http://127.0.0.1:31126/mcp";
+      return request();
+    });
+    session = response.headers.get("Mcp-Session-Id") || session;
+    return readBody(response, seq);
+  }
+  async function call(name: string, args: object): Promise<Part[]> {
+    const r = await rpc("tools/call", { name, arguments: args });
+    if (!Array.isArray(r?.content)) throw Error("MCP 响应无效");
+    return r.content;
+  }
+  const init = await rpc("initialize", {
+    protocolVersion: "2025-03-26",
+    capabilities: {},
+    clientInfo: { name: "PixDiff", version: "1.4.0" },
+  });
+  protocol = init?.protocolVersion || "";
+  await rpc("notifications/initialized", {});
+  return call;
+}
+
+export const defaultFigmaPort = 3845;
+export function validPort(value: string) {
+  return /^\d{1,5}$/.test(value) && Number(value) > 0 && Number(value) <= 65535;
+}
+
+export async function figmaScreenshot(port = defaultFigmaPort) {
+  if (!validPort(String(port))) throw Error("请输入 1 到 65535 之间的本机端口");
+  let parts: Part[];
+  const empty = "请在 Figma 中选中一个画板或图层，再重试。";
+  try {
+    const call = await localTools("http://127.0.0.1:" + Number(port) + "/mcp");
+    // No nodeId means the active selection on the desktop server.
+    parts = await call("get_screenshot", {});
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/select|no node|选中|选区/i.test(message)) throw Error(empty);
+    if (message.includes("96 MB")) throw error;
+    throw Error(
+      "无法读取 Figma 选区。打开桌面端设计文件，按 Shift + D 进入开发模式，在右侧启用 Desktop MCP，检查本机端口后重试。也可拖入 PNG 或抓取 HTML 原型。",
+    );
+  }
+  const image = parts.find((p) => p.type === "image");
+  if (!image?.data) throw Error(empty);
+  if (
+    !/^image\/(png|jpeg|webp)$/.test(image.mimeType || "") ||
+    !/^[a-zA-Z0-9+/]+=*$/.test(image.data)
+  )
+    throw Error("Figma 截图无效，请重选画板或拖入 PNG。");
+  let bytes;
+  try {
+    bytes = atob(image.data);
+  } catch {
+    throw Error("Figma 截图无效，请重选画板或拖入 PNG。");
+  }
+  const buffer = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+  return new Blob([buffer], { type: image.mimeType });
 }

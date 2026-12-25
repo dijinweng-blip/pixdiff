@@ -8,10 +8,10 @@
 
 ### 专为 AI 编程与前端还原度验收打造的本地像素走查工具
 
-**约 175 KB、零后端、100% 本地离线运行的 Chrome 侧栏扩展。**<br/>
-拿前端原型网页、Figma/PNG 设计图或 Sketch 画板作基准，自动核实样式差值，一键生成 **Cursor / Codex / Claude Code** 可直接执行的修复指令。
+**零后端、默认 100% 本地离线运行的 Chrome 侧栏扩展。**<br/>
+拿前端原型网页、Figma 桌面端选区、设计图或 Sketch 画板作基准，自动核实样式差值，一键生成 **Cursor / Codex / Claude Code** 可直接执行的修复指令。
 
-[**→ 立即上手（v1.3.2）**](#快速开始) · [**核心能力**](#你能用它做什么) · [**隐私政策**](./PRIVACY.md) · [**使用许可**](./LICENSE)
+[**→ 立即上手（v1.4.0）**](#快速开始) · [**核心能力**](#你能用它做什么) · [**隐私政策**](./PRIVACY.md) · [**使用许可**](./LICENSE)
 
 **中文** · [English](./README.en.md)
 
@@ -23,7 +23,7 @@
 
 ## 为什么选择 UI 像素走查
 
-- 🎨 **三种设计基准，免 Sketch 也能立刻开测。** 支持把任意本地 HTML 原型或线上旧页设为基准（双方真实 DOM 全属性计算样式比对），支持直接拖入/粘贴 Figma、蓝湖、MasterGo 导出的 PNG/JPEG/WebP 设计图，也支持直连本机 Sketch MCP（`31126/mcp`）批量入队多画板。
+- 🎨 **四种设计基准，免 Sketch 也能立刻开测。** 支持把任意本地 HTML 原型或线上旧页设为基准（双方真实 DOM 全属性计算样式比对），支持直接拖入/粘贴 Figma、蓝湖、MasterGo 导出的 PNG/JPEG/WebP 设计图，可读取 Figma Desktop MCP 当前选区，也支持直连本机 Sketch MCP（`31126/mcp`）批量入队多画板。
 - 🤖 **自带你的 Coding Agent（Bring Your Own Agent）。** 我们不绑定任何付费模型。一键复制带页面地址、视口尺寸、精确 DOM 选择器和无歧义 `设计值 → 实测值（改为 目标值）` 的 Markdown 修复清单，直接交给已在用的 Cursor、Codex 或 Claude Code 修改源码。
 - 🎯 **工程级降噪，不刷屏误报。** 内置多栏分区核对、重复列表同类差异合并（标出影响行数）、长页自动分片拼接、组件级局部区域走查，以及单条误报一键隐藏/恢复（自动同步过滤研发清单与离线报告）。
 - 🖥️ **100% 本地优先（Local-First）。** 默认全程在浏览器本地计算，不启动本地服务器、不安装 Node 依赖、不上传页面截图到云端、不消耗大模型 Token。
@@ -80,16 +80,24 @@
   <img src="./docs/assets/screenshot-2-ai-handoff.png" alt="从侧栏复制 AI 修复指令并粘贴到 Markdown 预览页" width="49%" />
 </p>
 
+## v1.4.0 新增能力
+
+- **Figma 本机 MCP**。在 [Figma 桌面端](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/)打开设计文件，取消选中后按 `Shift + D` 进入 Dev Mode，在右栏启用 Desktop MCP，再选中一个画板。回到 PixDiff，点击「选择设计基准」→「Figma 本机 MCP」，再在待测网页点击「开始走查」。默认地址为 `http://127.0.0.1:3845/mcp`，设置中只能修改端口。没有相应席位或未启用服务时，可拖入 PNG 或抓取 HTML 原型。
+- **基准与精度**。Figma 的 `get_screenshot` 返回选区图片，与导入 PNG 一样按宽度对齐核对像素。需要核实字号、圆角等计算值时，请使用网页基准或带图层数据的 Sketch 画板。
+- **中英文界面**。设置中可选择跟随浏览器、简体中文或 English。中文浏览器默认中文，其余默认英文。偏好仅保存在本机，结果卡片、复制指令、离线报告随语言切换，网页原文保持不变。
+- **研发定位**。展开问题或复制修复清单，优先使用唯一的 `data-testid`、ID、语义类或 `aria-label`。能读取 React / Vue 开发态源码信息时显示组件和文件位置，否则只提供 DOM 定位。没有稳定标识时回退到结构路径。
+- **项目与反馈**。侧栏右上角打开 GitHub 仓库，设置底部可查看 Issues、隐私政策和 Commind 开源预告。
+
 ## 快速开始
 
-### 🖥️ 下载离线安装包（推荐，30 秒跑通）
+### 🖥️ 安装离线包
 
 - **Chrome 应用商店**：即将上线（提审材料见 [`docs/chrome-web-store.md`](./docs/chrome-web-store.md)），过审后可一键添加。
-- **GitHub Releases 离线包（立即可用）**：
-  1. 在本仓库 **Releases** 页面下载最新版 `pixdiff-v1.3.2.zip` 并解压到固定目录（请勿删除解压目录）。
+- **本地验收包 / GitHub Releases**：
+  1. 将 `release/pixdiff-v1.4.0.zip` 解压到固定目录。验收阶段按下节从源码构建，正式发布后可在 [Releases](https://github.com/dijinweng-blip/pixdiff/releases) 下载对应版本。
   2. 打开桌面版 Chrome（120+），地址栏访问 `chrome://extensions/`，开启右上角**开发者模式**。
   3. 点击**「加载已解压的扩展程序」**，选择包含 `manifest.json` 的文件夹。
-  4. 将**「UI 像素走查」**固定到浏览器工具栏即可开始使用。
+  4. 将**「PixDiff · UI 像素走查」**固定到浏览器工具栏即可开始使用。
 
 ### 🧑‍💻 从源码构建
 
@@ -100,11 +108,11 @@ npm ci
 npm run release
 ```
 
-命令会依次执行 TypeScript 类型检查、55 项单元测试、Vite 生产构建与 zip 打包，产物输出至 `release/` 目录。
+命令会依次执行 TypeScript 类型检查、单元测试、Vite 生产构建与 zip 打包，产物输出至 `release/` 目录。
 
 ## 工作原理
 
-1. **选定设计基准。** 拖入一张 PNG/Figma 设计图，或直接在另一个标签页打开你的 HTML 原型页设为设计基准（也支持连接本机 Sketch MCP）。
+1. **选定设计基准。** 拖入一张 PNG/Figma 设计图，或直接在另一个标签页打开你的 HTML 原型页设为设计基准（也支持连接本机 Figma / Sketch MCP）。
 2. **打开待测网页。** 切到 `localhost` 开发环境或任意线上站点，点击扩展图标或按 `⌥⇧Y`（Windows 为 `Alt + Shift + Y`）打开侧栏。
 3. **发起本地走查。** 点击**「开始走查」**，扩展在本地浏览器内采集可见视口与计算样式，几秒内完成差异比对与降噪合并。
 4. **定位与局部复核。** 点击问题卡片在网页原位高亮，用洋葱皮或「局部区域走查」快速复核细节，随手隐藏不需要处理的误报项。
@@ -124,7 +132,7 @@ npm run release
 
 ### P1 · 2 项
 - 主按钮圆角与字号偏小 — 圆角 24px → 8px（改为 24px）；字号 16px → 14px（改为 16px）
-  - 定位：DOM `button.cta-primary` ｜ 建议：按设计值统一按钮圆角和字号
+  - 定位：组件 HeroCTA (src/components/HeroCTA.tsx:42) ｜ DOM `button.cta-primary` ｜ 建议：按设计值统一按钮圆角和字号
 - 列表副标题颜色对比度偏浅（影响 4 行） — 文字颜色 #4B5563 → #9CA3AF（改为 #4B5563）
   - 定位：DOM `.feed-item .subtitle`
 ```
@@ -136,16 +144,16 @@ npm run release
 | 扩展容器 | Chrome Extension Manifest V3 · Side Panel API · ActiveTab & Scripting |
 | 前端界面 | React 19 · TypeScript 5.9 · Lucide Icons · Vite 7 |
 | 走查引擎 | 纯本地 DOM 计算样式比对 · 多栏分区与重复行聚合 · Canvas 像素差异与洋葱皮叠层 |
-| 测试与构建 | Node Test Runner（55 项自动化单测）· `tsc --noEmit` · Playwright 端到端实测 |
-| 数据与交付 | IndexedDB · `chrome.storage.local` · 单文件离线 HTML 报告 · 可选 Sketch MCP (`31126/mcp`) |
+| 测试与构建 | Node Test Runner（自动化单测）· `tsc --noEmit` · Playwright 端到端实测 |
+| 数据与交付 | IndexedDB · `chrome.storage.local` · 单文件离线 HTML 报告 · 可选 Figma Desktop MCP (`3845/mcp`) / Sketch MCP (`31126/mcp`) |
 
 ## 隐私与数据说明
 
-本扩展默认 **100% 本地离线运行**，不收集、不存储、不向开发者或任何第三方出售个人数据、浏览历史或网页内容。仅在你主动配置自定义大模型 API 并手动点击「AI 深度复核」确认后，才会向你指定的地址发送压缩对比图。完整中英文隐私政策见 [`PRIVACY.md`](./PRIVACY.md)。
+本扩展默认 **100% 本地离线运行**。截图、DOM 属性、可用的组件位置和走查历史保存在本机。复制或分享前请检查页面内容。点击仓库、反馈或隐私链接会打开 GitHub。仅在你主动配置自定义大模型 API 并手动点击「AI 深度复核」确认后，才会向你指定的地址发送压缩对比图。完整中英文隐私政策见 [`PRIVACY.md`](./PRIVACY.md)。
 
 ## 路线图与反馈
 
-- 欢迎在本仓库 **Issues** 提交你的使用反馈与最想要的能力（如 **Figma 直连基准**、**React / Vue 源码组件路径定位**）。
+- 欢迎到 [GitHub Issues](https://github.com/dijinweng-blip/pixdiff/issues) 反馈问题。请先移除截图、页面地址或清单中的敏感信息。
 - 本扩展是设计交付工作台 **Commind（无限画布 + 中文多屏模板改版 + MCP 闭环）** 的独立轻量走查组件，主仓与中文多屏模板包即将陆续发布，欢迎 Star 关注后续更新。
 
 ## 使用许可与商业授权

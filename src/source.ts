@@ -11,7 +11,7 @@ import { joinParts, type Tile } from "./core/tiles";
 export type Design = Capture & {
   name: string;
   board?: Board;
-  sourceKind?: "sketch" | "image" | "web";
+  sourceKind?: "sketch" | "image" | "web" | "figma";
   sourceUrl?: string;
 };
 export type Metadata = {

@@ -89,7 +89,7 @@ export async function cut<T extends Capture>(c: T, r: Rect, selector?: string) {
 }
 
 // Runs in the isolated world. The selection is never written onto a page node.
-function pick() {
+function pick(en: boolean) {
   return new Promise<{ selector: string } | null>((resolve, reject) => {
     const host = document.createElement("div");
     host.style.cssText =
@@ -101,7 +101,9 @@ function pick() {
       "position:absolute;outline:2px solid #367cf5;background:#367cf51a;pointer-events:none";
     hint.style.cssText =
       "position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#151e30;color:white;border-radius:8px;padding:7px 12px;font:13px system-ui";
-    hint.textContent = "点击选择 · 按住 Shift 选父级 · Esc 取消";
+    hint.textContent = en
+      ? "Click to select · Shift for parent · Esc to cancel"
+      : "点击选择 · 按住 Shift 选父级 · Esc 取消";
     shadow.append(box, hint);
     document.documentElement.append(host);
     const events = new AbortController();
@@ -147,7 +149,9 @@ function pick() {
         Math.round(width) +
         " × " +
         Math.round(height) +
-        "　↑↓ 调层级 · 点击选定 · Esc 取消";
+        (en
+          ? " · ↑↓ level · Click to select · Esc to cancel"
+          : "　↑↓ 调层级 · 点击选定 · Esc 取消");
     }
     const opts = { capture: true, signal: events.signal };
     const block = (e: Event) => {
@@ -221,10 +225,14 @@ function pick() {
     );
   });
 }
-export async function pickRegion(tab: chrome.tabs.Tab & { id: number }) {
+export async function pickRegion(
+  tab: chrome.tabs.Tab & { id: number },
+  en = false,
+) {
   const [picked] = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: pick,
+    args: [en],
   });
   if (picked.result === null) return;
   if (!picked.result) throw Error("未选中组件，请确认页面仍在前台");

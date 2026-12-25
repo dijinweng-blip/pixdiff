@@ -37,6 +37,7 @@ export type ExportEntry = {
 export async function exportHtml(
   recordOrEntries: RecordQA | readonly ExportEntry[],
   ignored = new Set<string>(),
+  lang: import("./i18n").Language = "zh-CN",
 ) {
   const entries: readonly ExportEntry[] = Array.isArray(recordOrEntries)
     ? recordOrEntries
@@ -50,7 +51,7 @@ export async function exportHtml(
       : record,
   );
   try {
-    return interactive({ pages });
+    return interactive({ pages }, undefined, undefined, lang);
   } catch (e) {
     if (!(e instanceof Error) || !e.message.includes("50 MB")) throw e;
   }
@@ -61,5 +62,5 @@ export async function exportHtml(
       actual: await reduce(page.actual, 0.88),
     })),
   );
-  return interactive({ pages: shrunk });
+  return interactive({ pages: shrunk }, undefined, undefined, lang);
 }

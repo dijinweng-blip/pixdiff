@@ -1,3 +1,5 @@
+import { translator, type Language } from "../i18n";
+import { displayRow, displayFinding } from "../presentation";
 import { verified as isVerified } from "./visual";
 import { noticeLines, reviewHint } from "./coverage";
 import { tilesIn } from "./tiles";
@@ -45,7 +47,10 @@ function section(
   include: boolean,
   title?: string,
   crops?: { html: string; priority: Priority | "待确认" }[],
+  lang: Language = "zh-CN",
 ) {
+  const t = translator(lang),
+    en = lang === "en";
   // Preserve stable HTML anchors while displaying differences first.
   const positionsByIssue = new Map(raw.map((issue, index) => [issue, index]));
   const issues = crops ? raw : orderedIssues(raw);
@@ -53,18 +58,18 @@ function section(
     .map((issue, i) => {
       const selector =
         issue.selector && /^#[a-zA-Z_-][\w-]{0,36}$/.test(issue.selector)
-          ? safe(issue.selector.slice(1))
+          ? t(safe(issue.selector.slice(1)))
           : "";
       const id = `p${n}i${positionsByIssue.get(issue)}`;
       const back =
         include && [3, 1].includes(issue.status)
-          ? `<a href="#a${id}">定位 ↗</a>`
+          ? `<a href="#a${id}">${en ? "Locate" : "定位"} ↗</a>`
           : "";
       if (crops)
-        return `<li data-level data-priority="${crops[i].priority}" id="${id}" class="s${issue.status}">${back}<b>${crops[i].priority} · ${i + 1} · ${escape(issue.property)}</b> <small>${levels[issue.status]}</small>
+        return `<li data-level data-priority="${t(crops[i].priority)}" id="${id}" class="s${issue.status}">${back}<b>${t(crops[i].priority)} · ${i + 1} · ${escape(t(issue.property))}</b> <small>${t(levels[issue.status])}</small>
             ${crops[i].html}<p>${escape(issue.advice)}</p></li>`;
-      return `<li data-level id="${id}" class="s${issue.status}">${back}<b>${levels[issue.status]} · ${i + 1}</b>
-        <p>${safe(issue.key)} · ${escape(issue.property)} ${selector ? "#" + selector : ""}</p>
+      return `<li data-level id="${id}" class="s${issue.status}">${back}<b>${t(levels[issue.status])} · ${i + 1}</b>
+        <p>${t(safe(issue.key))} · ${escape(t(issue.property))} ${selector ? "#" + selector : ""}</p>
         ${escape(issue.expected) || "—"} → ${escape(issue.actual) || "—"}<br><small>${escape(issue.advice)}</small></li>`;
     })
     .join("");
@@ -90,7 +95,7 @@ function section(
         return `<a data-level ${crops ? 'data-priority="' + crops[i].priority + '"' : ""} class="s${issue.status}" id="${master ? "d" : "a"}${id}" href="#${id}" style="left:${c.tiles ? left + "%" : `clamp(4%,calc(${left}% + ${(left > 50 ? -1 : 1) * offset * 24}px),96%)`};top:${top}%">${i + 1}</a>`;
       })
       .join("");
-    const name = master ? "设计稿" : "实测画面";
+    const name = t(master ? "设计稿" : "实测画面");
     if (c.tiles) {
       const id = "img" + n + (master ? "d" : "a");
       const stack = tilesIn(c)
@@ -107,11 +112,20 @@ function section(
   };
   const pictures = include
     ? picture(design, true) + picture(actual, false)
-    : "<aside>截图已隐藏 · 仅展示脱敏核对记录</aside>";
-  return `<section id="page${n}"><h2>${title ? escape(title) : "页面 " + (n + 1)}<small>${actual.width} × ${actual.height}</small></h2><article><div class="images">${pictures}</div><ol>${rows || "<li>未发现明显差异。未检测的属性不计为通过。</li>"}${rows && crops ? '<li class="empty">此筛选下没有问题。</li>' : ""}</ol></article></section>`;
+    : en
+      ? "<aside>Screenshots hidden · Redacted results only</aside>"
+      : "<aside>截图已隐藏 · 仅展示脱敏核对记录</aside>";
+  return `<section id="page${n}"><h2>${title ? escape(title) : (en ? "Page " : "页面 ") + (n + 1)}<small>${actual.width} × ${actual.height}</small></h2><article><div class="images">${pictures}</div><ol>${rows || (en ? "<li>No obvious differences. Unchecked properties are excluded.</li>" : "<li>未发现明显差异。未检测的属性不计为通过。</li>")}${rows && crops ? (en ? '<li class="empty">No issues for this filter.</li>' : '<li class="empty">此筛选下没有问题。</li>') : ""}</ol></article></section>`;
 }
 
-export function reports(pairs: Pair[], include = false, max = limit) {
+export function reports(
+  pairs: Pair[],
+  include = false,
+  max = limit,
+  lang: Language = "zh-CN",
+) {
+  const t = translator(lang),
+    en = lang === "en";
   max = Math.min(limit, max);
   const volumes: Blob[][] = [];
   let parts: Blob[] = [],
@@ -121,10 +135,10 @@ export function reports(pairs: Pair[], include = false, max = limit) {
     const filters = [-1, ...order]
       .map(
         (l) =>
-          `<input type="radio" name="filter" id="f${l}" ${l === -1 ? "checked" : ""}><label for="f${l}" ${l < 0 ? "" : `class="s${l}"`}>${l < 0 ? "全部" : levels[l] + " " + stats[l]}</label>`,
+          `<input type="radio" name="filter" id="f${l}" ${l === -1 ? "checked" : ""}><label for="f${l}" ${l < 0 ? "" : `class="s${l}"`}>${l < 0 ? t("全部") : t(levels[l]) + " " + stats[l]}</label>`,
       )
       .join("");
-    return `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;style-src 'unsafe-inline'"><title>Sketch 走查报告</title><style>${styles}</style><body><header><h1>共发现 ${stats[0] + stats[1]} 处差异</h1><small>含待确认疑点 · 分卷 ${index} / ${total} · 仅统计本卷</small></header><nav>${filters}</nav>`;
+    return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;style-src 'unsafe-inline'"><title>PixDiff · ${en ? "UI check report" : "走查报告"}</title><style>${styles}</style><body><header><h1>${stats[0] + stats[1]} ${en ? "differences" : "处差异"}</h1><small>${en ? "Includes pending review · This volume only" : "含待确认疑点 · 仅统计本卷"} · ${index} / ${total}</small></header><nav>${filters}</nav>`;
   };
   const end = "</body></html>";
   const flush = () => {
@@ -134,7 +148,9 @@ export function reports(pairs: Pair[], include = false, max = limit) {
     counts = [0, 0, 0, 0];
   };
   pairs.forEach((pair, n) => {
-    const item = new Blob([section(pair, n, include)]);
+    const item = new Blob([
+      section(pair, n, include, undefined, undefined, lang),
+    ]);
     const add = order.map(
       (_, i) => pair.issues.filter((issue) => issue.status === i).length,
     );
@@ -158,10 +174,18 @@ export function reports(pairs: Pair[], include = false, max = limit) {
   );
 }
 
-import { findingAdvice, type Finding } from "./visual";
+import { type Finding } from "./visual";
 import { asPair, type Session } from "./session";
 // All closeups reference the two originals in this page, even for a long list.
-function closeup(pair: Pair, n: number, f: Finding, estimates?: Estimates) {
+function closeup(
+  pair: Pair,
+  n: number,
+  f: Finding,
+  estimates: Estimates | undefined,
+  lang: Language,
+) {
+  const t = translator(lang),
+    en = lang === "en";
   const { designView, actualView, rows, summary } = differences(
     pair.design,
     pair.actual,
@@ -179,32 +203,50 @@ function closeup(pair: Pair, n: number, f: Finding, estimates?: Estimates) {
     const border = r
       ? `<rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" fill="#ff526310" stroke="#ff5263" stroke-width="2" vector-effect="non-scaling-stroke"/>`
       : "";
-    return `<div>${name}${rows.length && v.rect ? `<small>${escape(v.caption)}</small>` : ""}<svg shape-rendering="crispEdges" aria-label="${name}局部" viewBox="${v.viewBox}">${images}${border}</svg></div>`;
+    return `<div>${name}${
+      rows.length && v.rect
+        ? `<small>${escape(
+            en
+              ? v.caption
+                  .replace("截图估算", "Estimate")
+                  .replace(" 像素", " px")
+                  .replace("设计图层", "Design layer")
+                  .replace("Sketch 图层", "Sketch layer")
+                  .replace("网页元素", "Element")
+                  .replace("未取得元素尺寸", "Unknown size")
+                  .replace(/（按 (.+) 估算）/, " (scale $1)")
+              : v.caption,
+          )}</small>`
+        : ""
+    }<svg shape-rendering="crispEdges" aria-label="${name}${en ? " detail" : "局部"}" viewBox="${v.viewBox}">${images}${border}</svg></div>`;
   }
   const values = rows
+    .map((row) => displayRow(row, lang))
     .map(
       (r) =>
         `<tr class="${r.changed ? "different" : ""}"><th>${escape(r.label)}</th><td>${escape(r.design)}</td><td>${escape(r.actual)}</td><td>${r.delta}</td></tr>`,
     )
     .join("");
   return (
-    `<div class="crops">${view("d", "设计稿", designView)}${view("a", "实测画面", actualView)}</div>` +
+    `<div class="crops">${view("d", t("设计稿"), designView)}${view("a", t("实测画面"), actualView)}</div>` +
     (values || f.pixels
-      ? `<small>${pair.design.boxes.length ? "Sketch 图层" : "设计截图"} · ${escape(source(pair.actual, f, estimates))}</small>`
+      ? `<small>${pair.design.boxes.length ? ("sourceKind" in pair.design && pair.design.sourceKind === "web" ? "Web DOM" : t("Sketch 图层")) : t("设计截图")} · ${escape(t(source(pair.actual, f, estimates)))}</small>`
       : "") +
-    (summary ? `<p class="delta">按倍率估算 · ${escape(summary)}</p>` : "") +
+    (summary
+      ? `<p class="delta">${en ? "Estimated from the screenshot scale" : "按倍率估算 · " + escape(summary)}</p>`
+      : "") +
     (values
-      ? `<table><thead><tr><th>属性</th><th>设计稿</th><th>${f.pixels ? "实测画面" : actualView.estimated ? "实测折算" : "网页 DOM 实测"}</th><th>差值</th></tr></thead><tbody>${values}</tbody></table>`
+      ? `<table><thead><tr><th>${t("属性")}</th><th>${t("设计稿")}</th><th>${t(f.pixels ? "实测画面" : actualView.estimated ? "实测折算" : "网页 DOM 实测")}</th><th>${t("差值")}</th></tr></thead><tbody>${values}</tbody></table>`
       : "")
   );
 }
 
-function measured(pair: Pair, findings: Finding[]) {
+function measured(pair: Pair, findings: Finding[], lang: Language) {
   const issues = findings.map((item, i) => ({
     id: item.id,
     key: "No-" + (i + 1),
-    property: item.title,
-    advice: findingAdvice(item),
+    property: displayFinding(item, lang).title,
+    advice: displayFinding(item, lang).advice,
     status: isVerified(item) ? (3 as const) : (1 as const),
     origin: {
       x: item.left.x * pair.design.width,
@@ -224,7 +266,10 @@ export function interactive(
   { pages }: Session,
   estimates?: Estimates,
   include?: (item: Finding) => boolean,
+  lang: Language = "zh-CN",
 ) {
+  const t = translator(lang),
+    en = lang === "en";
   const checked = completed(pages, estimates);
   if (include)
     for (const page of checked) {
@@ -236,7 +281,7 @@ export function interactive(
     p.states
       .map(
         (f) =>
-          `<article><h3>${escape(p.name)} · ${escape(f.title)}（不计入缺陷）</h3>${closeup(asPair(p), n, f, p.values)}<p>${escape(f.advice)}</p></article>`,
+          `<article><h3>${escape(p.name)} · ${escape(displayFinding(f, lang).title)}${en ? " (excluded)" : "（不计入缺陷）"}</h3>${closeup(asPair(p), n, f, p.values, lang)}<p>${escape(displayFinding(f, lang).advice)}</p></article>`,
       )
       .join("");
   const total = checked.reduce((s, p) => s + p.issues.length, 0);
@@ -246,18 +291,23 @@ export function interactive(
   );
   const estimated = checked.reduce((sum, p) => sum + p.estimatedCount, 0);
   const multi = checked.length > 1;
-  const summary = multi
-    ? "共走查 " + checked.length + " 页，发现 " + total + " 处差异与疑点"
-    : "共发现 " + total + " 处差异与疑点";
+  const summary = en
+    ? checked.length +
+      (checked.length === 1 ? " page · " : " pages · ") +
+      total +
+      (total === 1 ? " finding" : " findings")
+    : multi
+      ? "共走查 " + checked.length + " 页，发现 " + total + " 处差异与疑点"
+      : "共发现 " + total + " 处差异与疑点";
   const directory = multi
-    ? '<nav aria-label="页面目录"><a href="#summary">全部汇总</a>' +
+    ? `<nav aria-label="${en ? "Pages" : "页面目录"}"><a href="#summary">${en ? "Summary" : "全部汇总"}</a>` +
       checked
         .map(
           (p, n) =>
             '<a href="#page' +
             n +
             '">' +
-            escape(p.name || "未命名页面") +
+            escape(p.name || t("未命名页面")) +
             " · " +
             p.issues.length +
             "</a>",
@@ -290,13 +340,16 @@ export function interactive(
     )
     .join("");
   const totals =
-    "已核实 · " +
-    prioritySummary(checked.flatMap((p) => p.issues).filter(isVerified));
+    t("已核实") +
+    " · " +
+    prioritySummary(
+      checked.flatMap((p) => p.issues).filter(isVerified),
+    ).replaceAll(" 项", en ? "" : " 项");
   const reportFilters = [...filters, { label: "待确认", levels: ["待确认"] }];
   const controls = reportFilters
     .map(
       ({ label }, i) =>
-        `<input type="radio" name="severity" id="priority${i}" ${i === 0 ? "checked" : ""}><label for="priority${i}">${label}</label>`,
+        `<input type="radio" name="severity" id="priority${i}" ${i === 0 ? "checked" : ""}><label for="priority${i}">${t(label)}</label>`,
     )
     .join("");
   // Keep numbering and deep links identical to the workbench, without report scripts.
@@ -305,7 +358,7 @@ export function interactive(
     .map(({ levels }, i) => {
       const active = `body:has(#priority${i + 1}:checked)`;
       const selector = levels
-        .map((level) => `[data-priority="${level}"]`)
+        .map((level) => `[data-priority="${t(level)}"]`)
         .join(",");
       return `${active} [data-priority]:not(${selector}){display:none}
             ${active} ol:not(:has(${selector})) .empty{display:block}`;
@@ -325,7 +378,7 @@ export function interactive(
     priorities
       .map(
         (level, i) =>
-          `li[data-priority="${level}"]{--dot:${["#ff828d", "#ffad67", "#f1d26a"][i]}}`,
+          `li[data-priority="${t(level)}"]{--dot:${["#ff828d", "#ffad67", "#f1d26a"][i]}}`,
       )
       .join("") +
     `
@@ -350,65 +403,70 @@ export function interactive(
     @media(max-width:950px){main:has(nav){display:block}nav{flex-direction:row}}
     `;
   const parts: BlobPart[] = [
-    `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;style-src 'unsafe-inline'"><title>Sketch 走查报告</title><style>${css}</style><body><header><h1>${summary}</h1><small>${escape(coverageLabel(checked))}</small><small>${measuredCount} 处已核实差异 · ${total - measuredCount} 处待确认${estimated ? "（含 " + estimated + " 处截图估算）" : ""}${multi ? " · " + (pages.length - checked.length) + " 页未走查" : ""}</small></header><div class="filters" role="group" aria-label="按严重度筛选"><strong>${totals}</strong>${controls}</div><main>${directory}`,
+    `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;style-src 'unsafe-inline'"><title>PixDiff · ${en ? "UI check report" : "走查报告"}</title><style>${css}</style><body><header><h1>${summary}</h1><small>${escape(coverageLabel(checked, lang))}</small><small>${measuredCount} ${en ? "verified" : "处已核实差异"} · ${total - measuredCount} ${en ? "to review" : "处待确认"}${estimated ? (en ? " (" + estimated + " screenshot estimates)" : "（含 " + estimated + " 处截图估算）") : ""}${multi ? (en ? " · Unchecked pages: " + (pages.length - checked.length) : " · " + (pages.length - checked.length) + " 页未走查") : ""}</small></header><div class="filters" role="group" aria-label="${en ? "Filter by severity" : "按严重度筛选"}"><strong>${totals}</strong>${controls}</div><main>${directory}`,
   ];
   if (multi) {
     const { entries, noise } = scopeOf(checked);
     const cards = entries.map(({ page, issue, n, i }) => {
       const verified = isVerified(issue);
-      return `<li data-priority="${verified ? issue.priority : "待确认"}" class="s${verified ? 3 : 1}"><a href="#p${n}i${i}">${escape(page.name)} ↗</a><b>${verified ? issue.priority : "待确认"} · ${escape(issue.title)}</b>${closeup(asPair(page), n, issue, page.values)}<p>${escape(findingAdvice(issue))}</p></li>`;
+      return `<li data-priority="${verified ? issue.priority : t("待确认")}" class="s${verified ? 3 : 1}"><a href="#p${n}i${i}">${escape(page.name)} ↗</a><b>${verified ? issue.priority : t("待确认")} · ${escape(displayFinding(issue, lang).title)}</b>${closeup(asPair(page), n, issue, page.values, lang)}<p>${escape(displayFinding(issue, lang).advice)}</p></li>`;
     });
     const archive = noise.length
-      ? `<div class="ruled"><input id="archive" type="checkbox"><label for="archive">已过滤的状态差异与误报 · ${noise.length}　⌄</label><div>${noise.map((line) => "<p>" + escape(line) + "</p>").join("")}</div></div>`
+      ? `<div class="ruled"><input id="archive" type="checkbox"><label for="archive">${en ? "Filtered states and dismissed issues" : "已过滤的状态差异与误报"} · ${noise.length}　⌄</label><div>${noise.map((line) => "<p>" + escape(en ? line.replace("已排除误报", "Dismissed").replace("页面状态", "Page state").replace("业务内容", "Dynamic content") : line) + "</p>").join("")}</div></div>`
       : "";
     parts.push(
-      `<section id="summary"><h2>全部汇总</h2>${checked
+      `<section id="summary"><h2>${en ? "Summary" : "全部汇总"}</h2>${checked
         .map((p) =>
           p.coverage?.notices?.length
             ? '<details class="review"><summary>' +
               escape(p.name) +
-              " · 已跳过分区 / 未核对提示</summary>" +
-              noticeLines(p.coverage)
+              (en
+                ? " · Coverage notes</summary>"
+                : " · 已跳过分区 / 未核对提示</summary>") +
+              noticeLines(p.coverage, lang)
                 .map((line) => "<p>" + escape(line) + "</p>")
                 .join("") +
-              escape(reviewHint) +
+              escape(t(reviewHint)) +
               "</details>"
             : "",
         )
         .join(
           "",
-        )}${checked.map(stateCards).join("")}<ol>${cards.join("") || "<li>未发现明显差异。</li>"}<li class="empty">此筛选下没有问题。</li></ol>${archive}</section>`,
+        )}${checked.map(stateCards).join("")}<ol>${cards.join("") || (en ? "<li>No obvious differences.</li>" : "<li>未发现明显差异。</li>")}<li class="empty">${en ? "No issues for this filter." : "此筛选下没有问题。"}</li></ol>${archive}</section>`,
     );
   }
   checked.forEach((p, n) => {
     const pair = asPair(p);
     function archive(id: string, title: string, lines: string[]) {
       if (!lines.length) return "";
-      return `<div class="ruled"><input id="${id}${n}" type="checkbox"><label for="${id}${n}">${title} · ${lines.length}　⌄</label><div>${lines.map((line) => "<p>" + escape(line) + "</p>").join("")}</div></div>`;
+      return `<div class="ruled"><input id="${id}${n}" type="checkbox"><label for="${id}${n}">${t(title)} · ${lines.length}　⌄</label><div>${lines.map((line) => "<p>" + escape(line) + "</p>").join("")}</div></div>`;
     }
     parts.push(
       section(
-        measured(pair, p.issues),
+        measured(pair, p.issues, lang),
         n,
         true,
-        p.name || "未命名页面",
+        p.name || t("未命名页面"),
         p.issues.map((f) => ({
-          html: closeup(pair, n, f, p.values),
+          html: closeup(pair, n, f, p.values, lang),
           priority: isVerified(f) ? f.priority : "待确认",
         })),
+        lang,
       )
         .replace(
           "</h2>",
           () =>
             "</h2>" +
-            (multi ? "<small>" + escape(coverageLabel([p])) + "</small>" : "") +
+            (multi
+              ? "<small>" + escape(coverageLabel([p], lang)) + "</small>"
+              : "") +
             (p.coverage?.notices?.length
-              ? '<div class="review"><strong>已跳过分区 / 未核对提示</strong>' +
-                noticeLines(p.coverage)
+              ? `<div class="review"><strong>${en ? "Coverage notes" : "已跳过分区 / 未核对提示"}</strong>` +
+                noticeLines(p.coverage, lang)
                   .map((line) => "<p>" + escape(line) + "</p>")
                   .join("") +
                 "<small>" +
-                reviewHint +
+                t(reviewHint) +
                 "</small></div>"
               : "") +
             stateCards(p, n),
@@ -419,8 +477,16 @@ export function interactive(
             archive(
               "filtered",
               "状态与业务内容差异（已过滤）",
-              p.filtered.map(
-                (e) => e.title + " · " + e.reason + "　" + e.advice,
+              p.filtered.map((e) =>
+                en
+                  ? e.title +
+                    " · " +
+                    (e.reason === "页面状态"
+                      ? "Page state"
+                      : "Dynamic content") +
+                    " · " +
+                    e.advice
+                  : e.title + " · " + e.reason + "　" + e.advice,
               ),
             ) +
             archive(

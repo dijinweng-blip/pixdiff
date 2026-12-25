@@ -1,3 +1,6 @@
+import type { Language } from "./i18n";
+import { displayRow, displayFinding } from "./presentation";
+import type { Box, Capture } from "./core/evidence";
 import type { Finding } from "./core/visual";
 import { verified } from "./core/visual";
 import { differences } from "./core/closeup";
@@ -16,34 +19,54 @@ export function itemKey(f: Finding) {
 }
 const line = (s: string) => s.replace(/\s+/g, " ").trim();
 
-function resolveSelectors(p: Reviewed[number], f: Finding): string[] {
-  const out: string[] = [];
-  const add = (sel?: string) => {
-    const clean = sel?.trim();
-    if (clean && !out.includes(clean)) out.push(clean);
+export function location(
+  actual: Capture,
+  f: Finding,
+  lang: Language,
+  markdown = false,
+) {
+  const locations: string[] = [];
+  const seen = new Set<string>();
+  const add = (box?: Box) => {
+    const selector = (box?.semantic || box?.selector)?.trim();
+    if (!selector || seen.has(selector)) return;
+    seen.add(selector);
+    const source = box?.component
+      ? (lang === "en" ? "Component " : "组件 ") +
+        box.component +
+        (lang === "en" ? " | " : " ｜ ")
+      : "";
+    const code = markdown
+      ? "`" + selector.replace(/[\r\n]/g, " ").replaceAll("`", "\\60 ") + "`"
+      : selector;
+    locations.push(source + "DOM " + code);
   };
-  const b = f.bounds?.actual;
-  if (b && "selector" in b) add(b.selector);
-  if (!out.length) {
-    const x = f.right.x * p.actual.width;
-    const y = f.right.y * p.actual.height;
-    const matched = hit(p.actual, x, y);
-    if (matched?.selector) add(matched.selector);
+  add(f.bounds?.actual);
+  const x = f.right.x * actual.width,
+    y = f.right.y * actual.height;
+  if (!locations.length) add(hit(actual, x, y));
+  for (const box of f.targets ?? []) {
+    if (locations.length >= 3) break;
+    add(box);
   }
-  if (f.targets?.length) {
-    for (const t of f.targets) {
-      add(t.selector);
-      if (out.length >= 3) break;
-    }
-  }
-  return out;
+  return (
+    locations.join(", ") ||
+    (lang === "en" ? "Coordinates" : "坐标") +
+      " (" +
+      Math.round(x) +
+      ", " +
+      Math.round(y) +
+      ")"
+  );
 }
 
 function formatSection(
   p: Reviewed[number],
   ignored: ReadonlySet<string>,
-  url?: string,
+  url: string | undefined,
+  lang: Language,
 ) {
+  const en = lang === "en";
   let hiddenCount = 0;
   const groups = ["P0", "P1", "P2"].flatMap((level) => {
     const rows = p.issues
@@ -58,60 +81,94 @@ function formatSection(
       .map((f) => {
         const fields = differences(p.design, p.actual, f)
           .rows.filter((v) => v.changed)
-          .map((v) => {
+          .map((row) => {
+            const v = displayRow(row, lang);
             const d = line(v.design);
             const a = line(v.actual);
-            return `${line(v.label)} ${d} → ${a}（改为 ${d}）`;
+            return en
+              ? `${line(v.label)} ${d} → ${a} (set to ${d})`
+              : `${line(v.label)} ${d} → ${a}（改为 ${d}）`;
           });
         const count = f.affectedRows?.length;
-        const selectors = resolveSelectors(p, f);
-        const loc = selectors.length
-          ? `DOM \`${selectors.join("`, `")}\``
-          : `坐标 (${Math.round(f.right.x * p.actual.width)}, ${Math.round(f.right.y * p.actual.height)})`;
-        const advice = f.advice ? line(f.advice) : "";
+        const loc = location(p.actual, f, lang, true);
+        const description = displayFinding(f, lang);
+        const advice = line(description.advice);
         const head =
           "- " +
-          line(f.title) +
-          (count && !f.title.includes(count + " 行")
-            ? "（影响 " + count + " 行）"
+          line(description.title) +
+          (count && (en || !f.title.includes(count + " 行"))
+            ? en
+              ? " (" + count + " rows)"
+              : "（影响 " + count + " 行）"
             : "") +
           " — " +
-          (fields.length ? fields.join("；") : advice);
+          (fields.length ? fields.join(en ? "; " : "；") : advice);
         const detail =
-          `  - 定位：${loc}` +
-          (advice && fields.length ? ` ｜ 建议：${advice}` : "");
+          (en ? `  - Location: ${loc}` : `  - 定位：${loc}`) +
+          (advice && fields.length
+            ? en
+              ? ` | Suggestion: ${advice}`
+              : ` ｜ 建议：${advice}`
+            : "");
         return head + "\n" + detail;
       });
     return rows.length
-      ? ["### " + level + " · " + rows.length + " 项", ...rows, ""]
+      ? [
+          "### " +
+            level +
+            " · " +
+            rows.length +
+            (en ? (rows.length === 1 ? " issue" : " issues") : " 项"),
+          ...rows,
+          "",
+        ]
       : [];
   });
   if (!groups.length) return "";
   const meta: string[] = [];
   const pageUrl = url || p.actual.url;
-  if (pageUrl) meta.push("- 实测页面：" + line(pageUrl));
-  meta.push(
-    `- 视口尺寸：设计 ${Math.round(p.design.width)}×${Math.round(p.design.height)} · 实测 ${Math.round(p.actual.width)}×${Math.round(p.actual.height)}` +
-      (hiddenCount > 0 ? `（已过滤 ${hiddenCount} 条隐藏项）` : ""),
-  );
-  return ["## UI 走查 · " + line(p.name), ...meta, "", ...groups]
+  if (pageUrl) meta.push((en ? "- Page: " : "- 实测页面：") + line(pageUrl));
+  if (en)
+    meta.push(
+      `- Viewport: Design ${Math.round(p.design.width)}×${Math.round(p.design.height)} · Actual ${Math.round(p.actual.width)}×${Math.round(p.actual.height)}` +
+        (hiddenCount ? ` (${hiddenCount} hidden)` : ""),
+    );
+  else
+    meta.push(
+      `- 视口尺寸：设计 ${Math.round(p.design.width)}×${Math.round(p.design.height)} · 实测 ${Math.round(p.actual.width)}×${Math.round(p.actual.height)}` +
+        (hiddenCount > 0 ? `（已过滤 ${hiddenCount} 条隐藏项）` : ""),
+    );
+  return [
+    (en ? "## UI check · " : "## UI 走查 · ") + line(p.name),
+    ...meta,
+    "",
+    ...groups,
+  ]
     .join("\n")
     .trim();
 }
 
-const aiHeader = [
-  "# UI 走查修复指令（可直接粘贴给 Cursor / Codex / Claude Code）",
-  "> 请严格按每条问题的 DOM 选择器与目标值修改样式或文案（`设计值 → 实测值（改为 目标值）`），不要改动未列出的业务逻辑与布局结构。",
-  "",
-].join("\n");
+const aiHeader = (lang: Language) =>
+  lang === "en"
+    ? [
+        "# UI fix instructions (Cursor / Codex / Claude Code)",
+        "> Use the component locations, DOM selectors and target values below. Design → Actual (set to Design). Change only the listed styles or copy. Preserve unrelated layout and business logic.",
+        "",
+      ].join("\n")
+    : [
+        "# UI 走查修复指令（可直接粘贴给 Cursor / Codex / Claude Code）",
+        "> 请严格按每条问题的 DOM 选择器与目标值修改样式或文案（`设计值 → 实测值（改为 目标值）`），不要改动未列出的业务逻辑与布局结构。",
+        "",
+      ].join("\n");
 
 export function handoff(
   p: Reviewed[number],
   ignored: ReadonlySet<string>,
   url?: string,
+  lang: Language = "zh-CN",
 ) {
-  const section = formatSection(p, ignored, url);
-  return section ? aiHeader + "\n" + section : "";
+  const section = formatSection(p, ignored, url, lang);
+  return section ? aiHeader(lang) + "\n" + section : "";
 }
 
 export function handoffBatch(
@@ -120,9 +177,12 @@ export function handoffBatch(
     ignored: ReadonlySet<string>;
     url?: string;
   }[],
+  lang: Language = "zh-CN",
 ) {
   const sections = entries
-    .map(({ reviewed, ignored, url }) => formatSection(reviewed, ignored, url))
+    .map(({ reviewed, ignored, url }) =>
+      formatSection(reviewed, ignored, url, lang),
+    )
     .filter(Boolean);
-  return sections.length ? aiHeader + "\n" + sections.join("\n\n") : "";
+  return sections.length ? aiHeader(lang) + "\n" + sections.join("\n\n") : "";
 }

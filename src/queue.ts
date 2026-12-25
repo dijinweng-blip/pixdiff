@@ -6,7 +6,7 @@ import type { Design } from "./source";
 export type QueueItem = {
   id: string;
   name: string;
-  kind: "sketch" | "image" | "web";
+  kind: "sketch" | "image" | "web" | "figma";
   board?: Board;
   design?: Design;
   record?: RecordQA;
@@ -73,11 +73,7 @@ export function enqueueDesign(
   id?: string,
 ): { queue: QueueItem[]; activeId: string } {
   const kind: QueueItem["kind"] =
-    design.sourceKind === "web"
-      ? "web"
-      : design.board
-        ? "sketch"
-        : "image";
+    design.sourceKind ?? (design.board ? "sketch" : "image");
   const itemId =
     id ??
     (design.board

@@ -1,4 +1,9 @@
-export type Config = { url: string; model: string; key: string };
+export type Config = {
+  language?: import("./i18n").Language;
+  url: string;
+  model: string;
+  key: string;
+};
 export type PluginContext = {
   models: {
     generateText: (request: {
@@ -43,7 +48,14 @@ export function client(cfg: Config): PluginContext["models"] {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: system },
+            {
+              role: "system",
+              content:
+                system +
+                (cfg.language === "en"
+                  ? " Return all JSON title and advice values in English."
+                  : ""),
+            },
             {
               role: "user",
               content: [

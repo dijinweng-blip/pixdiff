@@ -1,3 +1,4 @@
+import { translator, type Language } from "./i18n";
 import { useRef, useState, type PointerEvent } from "react";
 import { tilesIn } from "./core/tiles";
 import { type Rect, differences } from "./core/closeup";
@@ -9,7 +10,9 @@ function View({
   c,
   view,
   caption,
+  lang,
 }: {
+  lang: Language;
   c: Capture;
   view: ReturnType<typeof differences>["actualView"];
   caption: string;
@@ -18,7 +21,11 @@ function View({
   return (
     <figure>
       <figcaption>{caption}</figcaption>
-      <svg viewBox={view.viewBox} role="img" aria-label={caption + "局部"}>
+      <svg
+        viewBox={view.viewBox}
+        role="img"
+        aria-label={caption + (lang === "en" ? " detail" : "局部")}
+      >
         {tilesIn(c, view.viewBox).map((t) => (
           <image
             key={t.index}
@@ -46,27 +53,50 @@ function View({
     </figure>
   );
 }
-export function Detail({ d, a, f }: { d: Capture; a: Capture; f: Finding }) {
+export function Detail({
+  d,
+  a,
+  f,
+  lang,
+}: {
+  lang: Language;
+  d: Capture;
+  a: Capture;
+  f: Finding;
+}) {
   const { designView, actualView } = differences(d, a, f);
   return (
     <div className="twins">
-      <View c={d} view={designView} caption="设计稿" />
-      <View c={a} view={actualView} caption="实测页" />
+      <View
+        lang={lang}
+        c={d}
+        view={designView}
+        caption={translator(lang)("设计稿")}
+      />
+      <View
+        lang={lang}
+        c={a}
+        view={actualView}
+        caption={translator(lang)("实测页")}
+      />
     </div>
   );
 }
 export type Picked = NonNullable<Awaited<ReturnType<typeof pickRegion>>>;
 export function SelectRegion({
+  lang,
   d,
   p,
   onRun,
   busy,
 }: {
+  lang: Language;
   d: Capture;
   p: Picked;
   onRun: (r: Rect) => void;
   busy: boolean;
 }) {
+  const t = translator(lang);
   const [zoom, zoomTo] = useState(1);
   const [r, set] = useState<Rect>(() => {
     const k = d.width / p.size.width,
@@ -96,14 +126,14 @@ export function SelectRegion({
   return (
     <>
       <div className="regionSummary">
-        <img src={p.actual.image} alt="所选实测组件" />
+        <img src={p.actual.image} alt={t("所选实测组件")} />
         <div>
-          实测区域 · {p.rect.width} × {p.rect.height}
-          <small>在设计稿上拖动框选对应区域</small>
+          {t("实测区域")} · {p.rect.width} × {p.rect.height}
+          <small>{t("在设计稿上拖动框选对应区域")}</small>
         </div>
       </div>
       <div className="row">
-        <small>设计稿缩放</small>
+        <small>{t("设计稿缩放")}</small>
         <span />
         {[1, 2, 4].map((k) => (
           <button key={k} aria-pressed={zoom === k} onClick={() => zoomTo(k)}>
@@ -156,7 +186,7 @@ export function SelectRegion({
       <div className="coords">
         {(["x", "y", "width", "height"] as const).map((k, i) => (
           <label key={k}>
-            {["X", "Y", "宽", "高"][i]}
+            {["X", "Y", t("宽"), t("高")][i]}
             <input
               type="number"
               min={0}
@@ -171,7 +201,7 @@ export function SelectRegion({
         disabled={busy || r.width <= 0 || r.height <= 0}
         onClick={() => onRun(r)}
       >
-        走查所选区域
+        {t("走查所选区域")}
       </button>
     </>
   );

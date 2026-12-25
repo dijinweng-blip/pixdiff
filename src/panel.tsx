@@ -1,6 +1,10 @@
+import { message, resolveLanguage, translator, type Preference } from "./i18n";
+import { displayFinding, displayRow } from "./presentation";
+import { defaultFigmaPort, validPort, figmaScreenshot } from "./mcp";
+import { Github, Figma } from "lucide-react";
 import { Detail, SelectRegion, type Picked } from "./Detail";
 import { pickRegion, cut } from "./region";
-import { handoff, handoffBatch, itemKey } from "./handoff";
+import { handoff, handoffBatch, itemKey, location } from "./handoff";
 import { Crop, Copy, Globe, RotateCcw, Plus } from "lucide-react";
 import { verified } from "./core/visual";
 import { noticeLines, reviewHint } from "./core/coverage";
@@ -81,7 +85,49 @@ async function active() {
     throw Error("请在待测网页点击扩展图标授权，或按 Alt + Shift + Y。");
   return tab as chrome.tabs.Tab & { id: number; url: string };
 }
+const repoURL = "https://github.com/dijinweng-blip/pixdiff";
 function App() {
+  const [language, setLanguage] = useState<Preference>("auto");
+  const [figmaPort, setFigmaPort] = useState(defaultFigmaPort);
+  const [savedModel, setSavedModel] = useState(defaults);
+  const [draftPort, setDraftPort] = useState(String(defaultFigmaPort));
+  const [sketchError, setSketchError] = useState("");
+  const lang = resolveLanguage(language);
+  const en = lang === "en";
+  const t = translator(lang);
+  useEffect(() => {
+    chrome.storage.local
+      .get(["language", "figmaPort"])
+      .then((prefs) => {
+        if (prefs.language === "zh-CN" || prefs.language === "en")
+          setLanguage(prefs.language);
+        if (validPort(String(prefs.figmaPort)))
+          setFigmaPort(Number(prefs.figmaPort));
+      })
+      .catch(fail);
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = en ? "PixDiff · UI pixel check" : "PixDiff · UI 像素走查";
+  }, [lang]);
+  function changeLanguage(next: Preference) {
+    setLanguage(next);
+    chrome.storage.local.set({ language: next }).catch(fail);
+  }
+  function captureFigma() {
+    seq.current++;
+    setListing(false);
+    void task("抓取 Figma 选区", async () => {
+      const blob = await figmaScreenshot(figmaPort);
+      const frame = await designFor(blob, "Figma").catch((error) => {
+        if (error?.name === "InvalidStateError")
+          throw Error("Figma 截图无效，请重选画板或拖入 PNG。");
+        throw error;
+      });
+      choose({ ...frame, sourceKind: "figma" });
+    });
+  }
+
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [activeId, setActiveId] = useState<string | undefined>();
   const [pickedBoards, setPickedBoards] = useState<Set<string>>(new Set());
@@ -103,7 +149,9 @@ function App() {
     [adjust, A] = useState(false),
     [visible, V] = useState(true),
     [coverageView, setCoverageView] = useState(false),
-    [covFilter, setCovFilter] = useState<"all" | "pass" | "diff" | "blind">("all");
+    [covFilter, setCovFilter] = useState<"all" | "pass" | "diff" | "blind">(
+      "all",
+    );
   const [pending, P] = useState<{ board: Board; meta: Metadata }>();
   const target = useRef<number>(undefined),
     file = useRef<HTMLInputElement>(null),
@@ -119,7 +167,9 @@ function App() {
   const auditedEntries = useMemo(
     () =>
       queue
-        .filter((item): item is QueueItem & { record: RecordQA } => !!item.record)
+        .filter(
+          (item): item is QueueItem & { record: RecordQA } => !!item.record,
+        )
         .map((item) => ({
           item,
           record: item.record,
@@ -143,13 +193,16 @@ function App() {
               y = f.right.y * a.height;
             const b = f.bounds?.actual ??
               hit(a, x, y) ?? { x: x - 20, y: y - 15, width: 40, height: 30 };
-            const rows = differences(done.design, a, f).rows;
+            const rows = differences(done.design, a, f).rows.map((row) =>
+              displayRow(row, lang),
+            );
+            const description = displayFinding(f, lang);
             const lines = rows.map(
               (r) =>
                 r.label +
-                " · 设计 " +
+                (en ? " · Design " : " · 设计 ") +
                 r.design +
-                " → 实测 " +
+                (en ? " → Actual " : " → 实测 ") +
                 r.actual +
                 "  " +
                 r.delta,
@@ -158,17 +211,17 @@ function App() {
               f: !verified(f) && !f.state ? { ...f, priority: "待确认" } : f,
               rows,
               mark: {
-                title: f.title,
+                title: description.title,
                 pending: !verified(f),
                 selector: "selector" in b ? b.selector : undefined,
                 endSelector: "endSelector" in b ? b.endSelector : undefined,
                 box: { x: b.x, y: b.y, width: b.width, height: b.height },
-                detail: lines.join("\n") || f.advice,
+                detail: lines.join("\n") || description.advice,
               },
             };
           })
         : [],
-    [done],
+    [done, lang],
   );
   const counts = (k: string) =>
     all.filter(({ f }) =>
@@ -326,17 +379,19 @@ function App() {
               height: c.box.height,
             },
             title:
-              (c.status === "pass"
-                ? "已核对一致"
-                : c.status === "diff"
-                  ? "已检出差异"
-                  : c.status === "skipped"
-                    ? "已跳过分区"
-                    : "未核对盲区") +
+              t(
+                c.status === "pass"
+                  ? "已核对一致"
+                  : c.status === "diff"
+                    ? "已检出差异"
+                    : c.status === "skipped"
+                      ? "已跳过分区"
+                      : "未核对盲区",
+              ) +
               " · " +
-              c.zone +
-              (c.label ? " · " + c.label : ""),
-            detail: c.reason ?? "",
+              message(c.zone, lang) +
+              (c.label ? " · " + t(c.label) : ""),
+            detail: message(c.reason ?? "", lang),
           }))
       : [];
     await paint(tab.id, {
@@ -410,6 +465,7 @@ function App() {
     P(undefined);
     E("");
     setPickedBoards(new Set());
+    setSketchError("");
     setListing(true);
     L([]);
     const id = ++seq.current;
@@ -418,7 +474,7 @@ function App() {
         if (id === seq.current) L(boards);
       })
       .catch((error) => {
-        if (id === seq.current) fail(error);
+        if (id === seq.current) setSketchError(msg(error));
       })
       .finally(() => {
         if (id === seq.current) setListing(false);
@@ -532,12 +588,27 @@ function App() {
     const { config } = (await chrome.storage.local.get("config")) as {
       config?: Config;
     };
+    setDraftPort(String(figmaPort));
+    setSavedModel(config ?? defaults);
     C(config ?? defaults);
     E("");
-    M(edit || !config?.model ? "模型设置" : "确认复核");
+    M(edit || !config?.model ? "设置" : "确认复核");
   }
   function saveConfig() {
     void task("保存中", async () => {
+      if (!validPort(draftPort))
+        throw Error("请输入 1 到 65535 之间的本机端口");
+      const port = Number(draftPort);
+      if (
+        cfg.url === savedModel.url &&
+        cfg.model === savedModel.model &&
+        cfg.key === savedModel.key
+      ) {
+        await chrome.storage.local.set({ figmaPort: port });
+        setFigmaPort(port);
+        M("");
+        return;
+      }
       const url = endpoint(cfg.url);
       if (!cfg.model.trim()) throw Error("请输入模型名");
       if (
@@ -549,7 +620,9 @@ function App() {
         throw Error("未授权模型地址");
       await chrome.storage.local.set({
         config: { ...cfg, model: cfg.model.trim() },
+        figmaPort: port,
       });
+      setFigmaPort(port);
       M("");
     });
   }
@@ -561,7 +634,7 @@ function App() {
       V(false);
       O(initial);
       S(-1);
-      const picked = await pickRegion(tab);
+      const picked = await pickRegion(tab, en);
       if (picked) {
         pick(picked);
         M("局部区域走查");
@@ -609,7 +682,7 @@ function App() {
         actual,
         tab.url,
         run.current!.signal,
-        ai ? cfg : undefined,
+        ai ? { ...cfg, language: lang } : undefined,
       );
       if (ai) result.region = record?.region;
       await save(result);
@@ -617,8 +690,17 @@ function App() {
   }
   useEffect(() => {
     if (!record || (!visible && !coverageView)) return;
-    void draw(selected, options, visible, shown, record, false, coverageView, covFilter).catch(fail);
-  }, [record, filter, visible, ignored, coverageView, covFilter]);
+    void draw(
+      selected,
+      options,
+      visible,
+      shown,
+      record,
+      false,
+      coverageView,
+      covFilter,
+    ).catch(fail);
+  }, [record, filter, visible, ignored, coverageView, covFilter, lang]);
   function exportReport() {
     void task("导出中", async () => {
       const multi = auditedEntries.length > 1;
@@ -629,13 +711,18 @@ function App() {
               record: r,
               ignored: ign,
             })),
+            undefined,
+            lang,
           )
-        : await exportHtml(record!, ignored);
+        : await exportHtml(record!, ignored, lang);
       const url = URL.createObjectURL(blob),
         a = document.createElement("a");
-      a.download = multi
-        ? "多页走查报告-" + auditedEntries.length + "页.html"
-        : record!.name.replace(/[^\w\u4e00-\u9fff-]/g, "_") + "-走查报告.html";
+      a.download = en
+        ? "PixDiff-report.html"
+        : multi
+          ? "多页走查报告-" + auditedEntries.length + "页.html"
+          : record!.name.replace(/[^\w\u4e00-\u9fff-]/g, "_") +
+            "-走查报告.html";
       a.href = url;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -643,8 +730,8 @@ function App() {
   }
   const notice = error && (
     <div role="alert" className="note">
-      {error}
-      <button aria-label="关闭提示" onClick={() => E("")}>
+      {message(error, lang)}
+      <button aria-label={t("关闭提示")} onClick={() => E("")}>
         <X />
       </button>
     </div>
@@ -672,11 +759,19 @@ function App() {
       <header>
         <img className="logo" src="/icon48.png" alt="" />
         <strong>
-          PixDiff<span> · UI 像素走查</span>
+          PixDiff<span>{en ? " · UI check" : " · UI 像素走查"}</span>
         </strong>
         <span />
         <button
-          title="历史记录"
+          title={t("GitHub 仓库")}
+          aria-label={t("GitHub 仓库")}
+          onClick={() => chrome.tabs.create({ url: repoURL }).catch(fail)}
+        >
+          <Github />
+        </button>
+        <button
+          aria-label={t("历史记录")}
+          title={t("历史记录")}
           disabled={!!busy}
           onClick={() =>
             task("读取历史", async () => {
@@ -688,7 +783,8 @@ function App() {
           <History />
         </button>
         <button
-          title="模型设置"
+          aria-label={t("设置")}
+          title={t("设置")}
           disabled={!!busy}
           onClick={() => settings().catch(fail)}
         >
@@ -698,7 +794,9 @@ function App() {
       <section className="source">
         <button className="pick" disabled={!!busy} onClick={openBoards}>
           <i>
-            {design?.sourceKind === "web" ? (
+            {design?.sourceKind === "figma" ? (
+              <Figma />
+            ) : design?.sourceKind === "web" ? (
               <Globe />
             ) : design && !design.board ? (
               <Picture />
@@ -707,18 +805,24 @@ function App() {
             )}
           </i>
           <span>
-            <b>{design?.name || "选择 Sketch 画板 / 网页基准"}</b>
+            <b>
+              {design?.sourceKind === "figma"
+                ? t("Figma 选区")
+                : design?.name || t("选择设计基准")}
+            </b>
             <small>
               {design
                 ? design.width +
                   " × " +
                   design.height +
                   (design.sourceKind === "web"
-                    ? " · 网页基准"
-                    : design.board
-                      ? " · Sketch"
-                      : " · 图片")
-                : "支持多画板队列、抓取网页基准或拖入图片"}
+                    ? " · " + t("网页基准")
+                    : design.sourceKind === "figma"
+                      ? " · Figma MCP"
+                      : design.board
+                        ? " · Sketch"
+                        : " · " + t("图片"))
+                : t("支持多画板队列、抓取网页基准或拖入图片")}
             </small>
           </span>
           <ChevronDown />
@@ -727,11 +831,12 @@ function App() {
           <div className="queueBar">
             <div className="queueHead">
               <span>
-                多页走查队列 · 已走查 {auditedEntries.length}/{queue.length}
+                {en ? "Queue · Checked" : "多页走查队列 · 已走查"}{" "}
+                {auditedEntries.length}/{queue.length}
               </span>
               <button type="button" disabled={!!busy} onClick={openBoards}>
                 <Plus size={12} />
-                添加页
+                {t("添加页")}
               </button>
             </div>
             <div className="queueList">
@@ -754,7 +859,7 @@ function App() {
                   <button
                     type="button"
                     className="queueDel"
-                    title="移出队列"
+                    title={t("移出队列")}
                     disabled={!!busy}
                     onClick={() => deleteQueueItem(item.id)}
                   >
@@ -771,7 +876,8 @@ function App() {
           onClick={() => (croppedHistory ? openBoards() : start())}
         >
           {busy ? <LoaderCircle className="spin" /> : <ScanLine />}
-          {busy || (croppedHistory ? "重选整页设计稿" : "开始走查")}
+          {message(busy, lang) ||
+            t(croppedHistory ? "重选整页设计稿" : "开始走查")}
         </button>
         <div className="splitActions">
           <button
@@ -780,7 +886,7 @@ function App() {
             onClick={selectComponent}
           >
             <Crop />
-            局部区域走查
+            {t("局部区域走查")}
           </button>
           <button
             className="ai"
@@ -788,35 +894,35 @@ function App() {
             onClick={() => settings(false).catch(fail)}
           >
             <Sparkles />
-            AI 深度复核
+            {t("AI 深度复核")}
           </button>
         </div>
         {!modal && notice}
       </section>
       <section className="results">
         <div className="row">
-          <strong>
-            {done ? (record?.region ? "局部走查" : "走查结果") : "走查结果"}
-          </strong>
+          <strong>{t(record?.region && done ? "局部走查" : "走查结果")}</strong>
 
           <span />
           {(done || auditedEntries.length > 0) && (
             <button
               className="copy"
-              title="复制可直接粘贴给 Cursor / Codex / Claude Code 的结构化修复指令"
+              title={t(
+                "复制可直接粘贴给 Cursor / Codex / Claude Code 的结构化修复指令",
+              )}
               disabled={
                 !!busy ||
                 (auditedEntries.length > 1
-                  ? !handoffBatch(auditedEntries)
+                  ? !handoffBatch(auditedEntries, lang)
                   : !done || !counts("已核实").length)
               }
               onClick={async () => {
                 try {
                   const text =
                     auditedEntries.length > 1
-                      ? handoffBatch(auditedEntries)
+                      ? handoffBatch(auditedEntries, lang)
                       : done
-                        ? handoff(done, ignored, record?.url)
+                        ? handoff(done, ignored, record?.url, lang)
                         : "";
                   if (!text) return;
                   await navigator.clipboard.writeText(text);
@@ -829,22 +935,37 @@ function App() {
             >
               <Copy size={14} />
               {copied
-                ? "已复制"
+                ? t("已复制")
                 : auditedEntries.length > 1
-                  ? "复制全部修复指令 (" + auditedEntries.length + "页)"
-                  : "复制 AI 修复指令"}
+                  ? en
+                    ? "Copy all (" + auditedEntries.length + ")"
+                    : "复制全部修复指令 (" + auditedEntries.length + "页)"
+                  : t("复制 AI 修复指令")}
             </button>
           )}
           {done && !!done.coverage?.items?.length && (
             <button
-              title={coverageView ? "关闭覆盖视图" : "开启覆盖视图（查看已核对/盲区）"}
+              title={t(
+                coverageView
+                  ? "关闭覆盖视图"
+                  : "开启覆盖视图（查看已核对/盲区）",
+              )}
               aria-pressed={coverageView}
               disabled={!!busy}
               onClick={() => {
                 const next = !coverageView;
                 setCoverageView(next);
                 if (!next && !visible)
-                  draw(-1, options, false, shown, record, false, false, covFilter).catch(fail);
+                  draw(
+                    -1,
+                    options,
+                    false,
+                    shown,
+                    record,
+                    false,
+                    false,
+                    covFilter,
+                  ).catch(fail);
               }}
             >
               <Grid2x2 />
@@ -852,11 +973,20 @@ function App() {
           )}
           {done && (
             <button
-              title={visible ? "隐藏标注" : "显示标注"}
+              title={t(visible ? "隐藏标注" : "显示标注")}
               disabled={!!busy}
               onClick={() => {
                 if (visible)
-                  draw(-1, options, false, shown, record, false, coverageView, covFilter).catch(fail);
+                  draw(
+                    -1,
+                    options,
+                    false,
+                    shown,
+                    record,
+                    false,
+                    coverageView,
+                    covFilter,
+                  ).catch(fail);
                 V(!visible);
                 S(-1);
               }}
@@ -868,16 +998,21 @@ function App() {
         {done ? (
           <>
             <small className="coverage">
-              {coverageLabel([done])}
+              {coverageLabel([done], lang)}
               {Math.abs(done.design.width - done.actual.width) >= 1 && (
                 <small className="widthNote">
-                  设计 {Math.round(done.design.width)} px · 实测{" "}
-                  {Math.round(done.actual.width)} px，跨宽度比对
+                  {en ? "Design" : "设计"} {Math.round(done.design.width)} px ·{" "}
+                  {en ? "Actual" : "实测"} {Math.round(done.actual.width)} px
+                  {en ? " · Cross-width comparison" : "，跨宽度比对"}
                 </small>
               )}
             </small>
             {coverageView && done.coverage?.summary && (
-              <div className="covLegend" role="group" aria-label="覆盖视图筛选">
+              <div
+                className="covLegend"
+                role="group"
+                aria-label={t("覆盖视图筛选")}
+              >
                 {(
                   [
                     ["all", "全部", done.coverage.items?.length ?? 0, ""],
@@ -899,7 +1034,7 @@ function App() {
                     onClick={() => setCovFilter(key)}
                   >
                     {tone && <i data-tone={tone} />}
-                    {label} {count}
+                    {t(label)} {count}
                   </button>
                 ))}
               </div>
@@ -923,7 +1058,7 @@ function App() {
                     F(k);
                   }}
                 >
-                  {k}
+                  {t(k)}
                   <small>{counts(k).length}</small>
                 </button>
               ))}
@@ -931,9 +1066,13 @@ function App() {
             <div className="issues" key={filter}>
               {filter === "已隐藏" && ignored.size > 0 && (
                 <div className="hiddenBar">
-                  <span>已隐藏 {ignored.size} 项（不计入清单与导出）</span>
+                  <span>
+                    {en
+                      ? ignored.size + " hidden · excluded from export and copy"
+                      : "已隐藏 " + ignored.size + " 项（不计入清单与导出）"}
+                  </span>
                   <button type="button" onClick={restoreAll}>
-                    全部恢复
+                    {t("全部恢复")}
                   </button>
                 </div>
               )}
@@ -941,18 +1080,15 @@ function App() {
                 <div className="blank">
                   <Check />
                   {done.coverage?.notices?.length
-                    ? "仅显示可靠配对，请查看未核对提示"
-                    : "当前范围暂无差异"}
+                    ? t("仅显示可靠配对，请查看未核对提示")
+                    : t("当前范围暂无差异")}
                 </div>
               )}
               {shown.map(({ f, mark, rows }, i) => {
                 const key = itemKey(f);
                 const isHidden = ignored.has(key);
                 return (
-                  <div
-                    className={selected === i ? "detail" : ""}
-                    key={key}
-                  >
+                  <div className={selected === i ? "detail" : ""} key={key}>
                     <div className="issueRow">
                       <button
                         className="issue"
@@ -980,15 +1116,25 @@ function App() {
                           );
                         }}
                       >
-                        <em data-level={f.priority}>{f.priority}</em>
+                        <em data-level={f.priority}>{t(f.priority)}</em>
                         <span>
-                          <b>{f.title}</b>
+                          <b>{mark.title}</b>
                           {rows.length ? (
                             rows
                               .slice(0, selected === i ? undefined : 1)
                               .map((r, j) => (
                                 <small key={j}>
-                                  {r.label} · 设计 {r.design}　实测 {r.actual}{" "}
+                                  {en
+                                    ? r.label +
+                                      " · " +
+                                      r.design +
+                                      " → " +
+                                      r.actual
+                                    : r.label +
+                                      " · 设计 " +
+                                      r.design +
+                                      "　实测 " +
+                                      r.actual}{" "}
                                   <u>{r.delta}</u>
                                 </small>
                               ))
@@ -996,7 +1142,12 @@ function App() {
                             <small>{mark.detail}</small>
                           )}
                           {selected === i && rows.length > 0 && (
-                            <small>{f.advice}</small>
+                            <small>{displayFinding(f, lang).advice}</small>
+                          )}
+                          {selected === i && (
+                            <small className="locator">
+                              {location(done.actual, f, lang)}
+                            </small>
                           )}
                         </span>
                         <ChevronRight />
@@ -1005,8 +1156,8 @@ function App() {
                         type="button"
                         className="issueHide"
                         disabled={!!busy}
-                        title={isHidden ? "恢复此项" : "隐藏此项"}
-                        aria-label={isHidden ? "恢复此项" : "隐藏此项"}
+                        title={t(isHidden ? "恢复此项" : "隐藏此项")}
+                        aria-label={t(isHidden ? "恢复此项" : "隐藏此项")}
                         onClick={() => toggleIgnore(key)}
                       >
                         {isHidden ? <RotateCcw /> : <EyeOff />}
@@ -1014,12 +1165,17 @@ function App() {
                     </div>
                     {selected === i && (
                       <>
-                        <Detail d={done.design} a={done.actual} f={f} />
+                        <Detail
+                          lang={lang}
+                          d={done.design}
+                          a={done.actual}
+                          f={f}
+                        />
                         <button
                           className="reviewAction"
                           onClick={() => toggleIgnore(key)}
                         >
-                          {isHidden ? "恢复此项" : "隐藏此项"}
+                          {t(isHidden ? "恢复此项" : "隐藏此项")}
                         </button>
                       </>
                     )}
@@ -1029,18 +1185,18 @@ function App() {
               {!!done.coverage?.notices?.length && (
                 <details className="confidence">
                   <summary>
-                    已跳过{" "}
+                    {t("已跳过")}{" "}
                     {
                       done.coverage.notices.filter(
                         (n) => n.confidence === "skipped_zone",
                       ).length
                     }{" "}
-                    个分区 · 未核对提示
+                    {t("个分区 · 未核对提示")}
                   </summary>
-                  {noticeLines(done.coverage).map((line, i) => (
+                  {noticeLines(done.coverage, lang).map((line, i) => (
                     <small key={i}>{line}</small>
                   ))}
-                  <small>{reviewHint}</small>
+                  <small>{t(reviewHint)}</small>
                 </details>
               )}
             </div>
@@ -1048,11 +1204,11 @@ function App() {
         ) : (
           <div className="blank">
             <ScanLine size={32} />
-            <b>{design ? "设计稿已就绪" : "从设计稿开始"}</b>
+            <b>{design ? t("设计稿已就绪") : t("从设计稿开始")}</b>
             <small>
               {design
-                ? "采集时请保持网页在前台，截图将保留全部可见内容"
-                : "选择画板或拖入图片，与当前网页进行本地对比"}
+                ? t("采集时请保持网页在前台，截图将保留全部可见内容")
+                : t("选择画板或拖入图片，与当前网页进行本地对比")}
             </small>
           </div>
         )}
@@ -1060,7 +1216,7 @@ function App() {
       <footer>
         <div className="row">
           <Layers />
-          <b>洋葱皮叠图</b>
+          <b>{t("洋葱皮叠图")}</b>
           <span />
           <button
             className="switch"
@@ -1073,17 +1229,17 @@ function App() {
           </button>
         </div>
         <div className="row slider">
-          <small>透明度</small>
+          <small>{t("透明度")}</small>
           <input
             type="range"
-            aria-label="叠图透明度"
+            aria-label={t("叠图透明度")}
             value={options.opacity}
             disabled={!options.enabled}
             onChange={(e) => option({ opacity: +e.target.value })}
           />
           <output>{options.opacity}%</output>
           <button
-            title="混合模式与位移"
+            title={t("混合模式与位移")}
             disabled={!options.enabled}
             onClick={() => A(!adjust)}
           >
@@ -1093,13 +1249,13 @@ function App() {
         {adjust && options.enabled && (
           <div className="row tune">
             <select
-              aria-label="混合模式"
+              aria-label={t("混合模式")}
               value={options.blend}
               onChange={(e) => option({ blend: e.target.value })}
             >
-              <option value="normal">正常</option>
-              <option value="difference">差值</option>
-              <option value="multiply">正片叠底</option>
+              <option value="normal">{t("正常")}</option>
+              <option value="difference">{t("差值")}</option>
+              <option value="multiply">{t("正片叠底")}</option>
             </select>
             {(["x", "y"] as const).map((k) => (
               <label key={k}>
@@ -1112,7 +1268,7 @@ function App() {
               </label>
             ))}
             <button
-              title="重置"
+              title={t("重置")}
               onClick={() => option({ ...initial, enabled: true })}
             >
               <RotateCw />
@@ -1126,8 +1282,10 @@ function App() {
         >
           <Download />
           {auditedEntries.length > 1
-            ? "导出多页 HTML 报告 (" + auditedEntries.length + "页)"
-            : "导出 HTML 报告"}
+            ? en
+              ? "Export HTML (" + auditedEntries.length + " pages)"
+              : "导出多页 HTML 报告 (" + auditedEntries.length + "页)"
+            : t("导出 HTML 报告")}
         </button>
       </footer>
       {modal && (
@@ -1144,11 +1302,11 @@ function App() {
         >
           <article role="dialog">
             <div className="row">
-              <strong>{modal}</strong>
+              <strong>{t(modal)}</strong>
               <span />
               <button
                 disabled={!!busy}
-                title="关闭"
+                title={t("关闭")}
                 onClick={() => {
                   seq.current++;
                   M("");
@@ -1162,12 +1320,13 @@ function App() {
             {busy && (
               <small className="row">
                 <LoaderCircle className="spin" />
-                {busy}
+                {message(busy, lang)}
               </small>
             )}
             {notice}
             {modal === "局部区域走查" && picked && design && (
               <SelectRegion
+                lang={lang}
                 p={picked}
                 d={design}
                 busy={!!busy}
@@ -1182,7 +1341,7 @@ function App() {
                       !local.boxes.length
                     )
                       throw Error("框内没有完整图层，请扩大范围");
-                    local.name = design.name + " · 局部";
+                    local.name = design.name + (en ? " · Region" : " · 局部");
                     const result = await examine(
                       local,
                       picked.actual,
@@ -1207,9 +1366,11 @@ function App() {
                       onClick={() => file.current?.click()}
                     >
                       <Upload />
-                      选择上方临时图片
+                      {t("选择上方临时图片")}
                     </button>
-                    <button onClick={() => P(undefined)}>返回列表</button>
+                    <button onClick={() => P(undefined)}>
+                      {t("返回列表")}
+                    </button>
                   </>
                 ) : (
                   <>
@@ -1220,7 +1381,7 @@ function App() {
                         disabled={!!busy}
                       >
                         <Globe />
-                        抓取网页为基准
+                        {t("抓取网页为基准")}
                       </button>
                       <button
                         className="export"
@@ -1228,18 +1389,26 @@ function App() {
                         disabled={!!busy}
                       >
                         <Upload />
-                        从电脑选图片
+                        {t("从电脑选图片")}
+                      </button>
+                      <button
+                        className="export figma"
+                        disabled={!!busy}
+                        onClick={captureFigma}
+                      >
+                        <Figma />
+                        {t("Figma 本机 MCP")}
                       </button>
                     </div>
                     <div className="row">
                       <Search />
                       <input
-                        placeholder="搜索文件、页面或画板"
+                        placeholder={t("搜索文件、页面或画板")}
                         value={q}
                         onChange={(e) => Q(e.target.value)}
                       />
                       <button
-                        title="刷新画板"
+                        title={t("刷新画板")}
                         disabled={!!busy}
                         onClick={openBoards}
                       >
@@ -1250,14 +1419,18 @@ function App() {
                       {listing && (
                         <small className="row">
                           <LoaderCircle className="spin" />
-                          连接本机 Sketch
+                          {t("连接本机 Sketch")}
                         </small>
                       )}
                       {!busy && !listing && !error && !docs.size && (
                         <small>
-                          {boards.length
-                            ? "未找到画板"
-                            : "请打开 Sketch 文稿并启用 MCP 服务，或直接抓取当前网页作基准"}
+                          {sketchError
+                            ? message(sketchError, lang)
+                            : boards.length
+                              ? t("未找到画板")
+                              : t(
+                                  "请打开 Sketch 文稿并启用 MCP 服务，或直接抓取当前网页作基准",
+                                )}
                         </small>
                       )}
                       {Array.from(docs, ([id, doc]) => (
@@ -1352,14 +1525,15 @@ function App() {
                           disabled={!!busy}
                           onClick={commitSelectedBoards}
                         >
-                          加入走查队列 ({pickedBoards.size})
+                          {en ? "Add to queue" : "加入走查队列"} (
+                          {pickedBoards.size})
                         </button>
                         <button
                           type="button"
                           disabled={!!busy}
                           onClick={() => setPickedBoards(new Set())}
                         >
-                          清空
+                          {t("清空")}
                         </button>
                       </div>
                     )}
@@ -1369,7 +1543,7 @@ function App() {
             )}
             {modal === "历史记录" && (
               <div className="tree">
-                {!history.length && <small>本机暂无历史走查</small>}
+                {!history.length && <small>{t("本机暂无历史走查")}</small>}
                 {history.map((r) => (
                   <div key={r.pageId} className="row">
                     <button
@@ -1386,12 +1560,12 @@ function App() {
                         <b>{r.name}</b>
                         <small>
                           {new URL(r.url).hostname} ·{" "}
-                          {new Date(r.date).toLocaleString()}
+                          {new Date(r.date).toLocaleString(lang)}
                         </small>
                       </span>
                     </button>
                     <button
-                      title="删除此记录"
+                      title={t("删除此记录")}
                       onClick={() =>
                         task("删除记录", async () => {
                           await write(r.pageId);
@@ -1411,12 +1585,42 @@ function App() {
                 ))}
               </div>
             )}
-            {modal === "模型设置" && (
+            {modal === "设置" && (
               <>
-                <small>仅保存在本机扩展存储。普通走查无需配置模型。</small>
+                <label className="pref">
+                  {t("语言")}
+                  <select
+                    value={language}
+                    onChange={(e) =>
+                      changeLanguage(e.target.value as Preference)
+                    }
+                  >
+                    <option value="auto">{t("跟随浏览器")}</option>
+                    <option value="zh-CN">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <label className="pref">
+                  {t("Figma 本机端口")}
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={draftPort}
+                    onChange={(e) => setDraftPort(e.target.value)}
+                  />
+                </label>
+                <b>{t("可选模型")}</b>
+                <small>
+                  {t("仅保存在本机扩展存储。普通走查无需配置模型。")}
+                </small>
                 {(["url", "model", "key"] as const).map((k, i) => (
                   <label key={k}>
-                    {["Base URL", "Model", "API Key"][i]}
+                    {
+                      (en
+                        ? ["Base URL", "Model", "API Key"]
+                        : ["接口地址", "模型名称", "API 密钥"])[i]
+                    }
                     <input
                       type={i === 2 ? "password" : "text"}
                       value={cfg[k]}
@@ -1426,7 +1630,7 @@ function App() {
                   </label>
                 ))}
                 <button className="primary" onClick={saveConfig}>
-                  保存设置
+                  {t("保存设置")}
                 </button>
                 <button
                   onClick={() =>
@@ -1437,24 +1641,58 @@ function App() {
                     })
                   }
                 >
-                  清除模型配置
+                  {t("清除模型配置")}
                 </button>
+                <div className="resources">
+                  <a
+                    href={repoURL + "/issues"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t("GitHub Issues 反馈")}
+                  </a>{" "}
+                  ·{" "}
+                  <a
+                    href={repoURL + "/blob/main/PRIVACY.md"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t("隐私政策")}
+                  </a>{" "}
+                  <span>· {t("Commind（即将开源）")}</span>
+                </div>
               </>
             )}
             {modal === "确认复核" && (
               <>
                 <small>
-                  将向 {new URL(cfg.url).host} 的 {cfg.model}{" "}
-                  发送设计稿和实测页的压缩图片，包含未遮盖的页面内容。
-                  {record
-                    ? "本次使用已采集的实测页，最多 " +
-                      windowsFor(record.design, record.actual).length +
-                      " 次请求。"
-                    : "将重新采集当前网页，长页按分片分别请求。"}
-                  可能产生费用，不自动重试。
+                  {en ? (
+                    <>
+                      Send compressed images of the design and page, including
+                      all visible content, to {cfg.model} at{" "}
+                      {new URL(cfg.url).host}.{" "}
+                      {record
+                        ? "Use the existing capture for up to " +
+                          windowsFor(record.design, record.actual).length +
+                          " requests."
+                        : "Capture again and send one request per segment."}{" "}
+                      Charges may apply. No automatic retries.
+                    </>
+                  ) : (
+                    <>
+                      将向 {new URL(cfg.url).host} 的 {cfg.model}{" "}
+                      发送设计稿和实测页的压缩图片，包含未遮盖的页面内容。
+                      {record
+                        ? "本次使用已采集的实测页，最多 " +
+                          windowsFor(record.design, record.actual).length +
+                          " 次请求。"
+                        : "将重新采集当前网页，长页按分片分别请求。"}
+                      可能产生费用，不自动重试。
+                    </>
+                  )}
                 </small>
                 <button className="primary" onClick={() => start(true)}>
-                  确认发送并复核
+                  {t("确认发送并复核")}
                 </button>
               </>
             )}

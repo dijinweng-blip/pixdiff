@@ -1,33 +1,19 @@
-# 隐私政策 / Privacy Policy
+# PixDiff 隐私政策 / Privacy Policy
 
-**适用产品**：UI 像素走查（Chrome 扩展程序）
-**更新日期**：2026-12-25
+**PixDiff · UI 像素走查** · v1.4.0 · 2026-12-26
 
 ## 中文说明
 
-1. **不收集个人数据**
-   本扩展不收集、不存储、不向开发者或任何第三方出售、共享用户的个人身份信息、浏览历史、Cookie、账号凭证或网页内容。
-2. **默认 100% 本地离线运行**
-   所有设计基准图片、网页截图、DOM 计算样式比对、走查历史记录和用户偏好设置均仅保存在用户本机浏览器（`IndexedDB` 与 `chrome.storage.local`）中，默认不发起任何外部网络请求。
-3. **本机 Sketch MCP 连接（可选）**
-   仅当用户主动点击连接本机 Sketch 时，扩展才会请求 `127.0.0.1:31126` 或 `localhost:31126` 端口并读取本机 Sketch 导出的临时画板图片，数据不会离开用户设备。
-4. **自定义 AI 深度复核（可选，默认关闭）**
-   仅当用户在扩展设置中主动填入自定义的 OpenAI 兼容接口地址与 API Key、授权该域名访问并手动点击「AI 深度复核」确认后，扩展才会将当前页面的压缩对比图与差异文本发送至用户自行指定的 API 端点。API Key 仅保存在本机 `chrome.storage.local`，不会发送给扩展开发者。
-5. **数据删除**
-   用户可随时在扩展内清空走查历史，或通过卸载扩展彻底删除本机存储的全部数据。
+1. **本地走查**。用户选择基准或开始检查时，扩展读取相关页面的可见截图、网址、文本、DOM 结构与计算样式，用于比较、定位和生成报告。页面提供开发调试信息时，可读取 React / Vue 组件名、文件位置及可用行号。扩展不读取组件状态或属性内容，不向开发者上传走查数据，不出售数据，也不用于广告。
+2. **本机存储**。走查历史（含截图和页面信息）保存在浏览器 IndexedDB。语言、本机端口和可选模型配置（包括填写的 API 密钥）保存在 chrome.storage.local。常规走查、复制指令和导出报告无需外部服务。截图可能包含敏感内容，修复指令可能包含网址、选择器和源码位置。请在粘贴或分享前检查。
+3. **本机设计工具**。打开基准选择器会尝试从本机 Sketch MCP 获取画板列表（localhost 或 127.0.0.1 的 31126 端口）。选中画板时读取图层和截图，可能需要读取 Sketch 的临时文件。仅在点击 Figma 本机 MCP 时，扩展请求 127.0.0.1 上的本机服务（默认端口 3845）以获取当前选区截图。
+4. **可选网络访问**。主动点击仓库、反馈或隐私政策链接会在新标签页访问 GitHub。默认关闭 AI 深度复核。仅在配置模型、按需授权域名并确认本次复核后，扩展才将压缩的设计稿和网页截图、复核提示及必要的视口信息发给指定的模型接口。若填写 API 密钥，扩展用该密钥鉴权。请确认有权分享这些内容，并查看服务商的数据处理政策。
+5. **删除**。在历史记录中逐条删除走查，在设置中清除模型配置，或卸载扩展以清除本机扩展数据。已导出或分享的文件及剪贴板内容需另行处理。
 
-## English Version
+## English
 
-**Product**: UI 像素走查 (UI Pixel QA Chrome Extension)
-**Last Updated**: 2026-12-25
-
-1. **No Personal Data Collection**
-   This extension does not collect, store, sell, or share any personally identifiable information (PII), browsing history, cookies, credentials, or webpage contents with the developer or any third party.
-2. **100% Local & Offline by Default**
-   All design reference images, page screenshots, computed DOM style comparisons, inspection history, and preferences remain strictly on the user's local device (`IndexedDB` and `chrome.storage.local`). No external network requests are made by default.
-3. **Optional Local Sketch MCP Connection**
-   Only when explicitly triggered by the user, the extension communicates with the local Sketch MCP server (`127.0.0.1:31126` / `localhost:31126`) and reads local temporary artboard exports generated on the user's machine. No data leaves the device.
-4. **Optional User-Configured AI Review (Disabled by Default)**
-   Only when the user manually configures their own OpenAI-compatible API endpoint and key in Settings, grants host permission for that domain, and explicitly triggers "AI Deep Review" will compressed comparison screenshots and diff summaries be sent directly to the user-specified endpoint. API keys are stored solely in local `chrome.storage.local` and are never transmitted to the extension developer.
-5. **Data Deletion**
-   Users can clear local inspection history inside the extension at any time or uninstall the extension to remove all locally stored data.
+1. **Local checks**. When you select a baseline or run a check, PixDiff reads visible screenshots, URLs, text, DOM structure and computed styles for comparison, location and reporting. When development metadata is available, it may read React or Vue component names, file locations and line numbers. It does not read component props or state. PixDiff does not upload inspection data to its developer, sell it or use it for advertising.
+2. **Local storage**. IndexedDB stores inspection history, including screenshots and page information. chrome.storage.local stores language, local port and optional model settings, including your API key if provided. Regular checks, copying and exporting work without external services. Screenshots can contain sensitive content. Instructions can include URLs, selectors and source locations. Review them before sharing.
+3. **Local design tools**. Opening the baseline picker requests artboard names from local Sketch MCP on localhost or 127.0.0.1, port 31126. Selecting a board retrieves layers and a screenshot, occasionally through a temporary Sketch file. Only clicking Figma Desktop MCP requests a screenshot of the current selection from 127.0.0.1 on the configured port (default 3845).
+4. **Optional connections**. Repository, feedback and privacy links open GitHub in a new tab on click. AI review is off by default. After you configure a model, grant any required host access and confirm a review, the extension sends compressed design and page images, instructions and relevant viewport information to your chosen endpoint. The API key, if supplied, authenticates the request. Check your permission to share this content and review the provider’s data policy.
+5. **Deletion**. Remove individual checks in History, clear model settings in Settings, or uninstall the extension to clear its local data. Manage exported files, clipboard contents and shared copies separately.

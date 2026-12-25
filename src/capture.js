@@ -1,3 +1,4 @@
+import { inspectElements } from "./locators";
 import { splitPage } from "./core/segments";
 function measure() {
   if (
@@ -236,11 +237,11 @@ function measure() {
         : undefined;
     }
     if (!ids.nodes.has(el)) ids.nodes.set(el, ++ids.next);
-    if (live) {
+    {
       const selector = path(el);
       if (selector && selector.length <= 1024) {
         item.selector = selector;
-        if (!live.nodes.has(selector))
+        if (live && !live.nodes.has(selector))
           live.nodes.set(selector, { ref: new WeakRef(el), text: item.text });
       }
     }
@@ -313,7 +314,11 @@ function snapshotBoxes(before, after) {
       )
     )
       return { ...box, ignored: true };
-    return box;
+    // A sibling can be inserted during capture. Use the path from the last
+    // measurement of this same node, never a path from a previous DOM order.
+    return box.selector === end.selector
+      ? box
+      : { ...box, selector: end.selector };
   });
 }
 export async function snapshot(tab, stitching = false) {
@@ -335,6 +340,33 @@ export async function snapshot(tab, stitching = false) {
   });
   const after = await read();
   const boxes = snapshotBoxes(before, after);
+  // Preserve structural paths for overlay tracking and region ancestry.
+  // In the isolated world the framework's development metadata is invisible.
+  if (boxes.some((box) => box.selector && !box.ignored)) {
+    try {
+      const [lookup] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, documentIds: [before.id] },
+        world: "MAIN",
+        func: inspectElements,
+        args: [boxes.map((b) => (b.ignored ? "" : b.selector || ""))],
+      });
+      if (Array.isArray(lookup?.result))
+        boxes.forEach((box, i) => {
+          const info = lookup.result[i];
+          for (const key of ["semantic", "component"]) {
+            const value = info?.[key];
+            if (
+              typeof value === "string" &&
+              value.length <= 360 &&
+              !/[\x00-\x1f`]/.test(value)
+            )
+              box[key] = value;
+          }
+        });
+    } catch {
+      // A restricted or navigating document still has its isolated-world path.
+    }
+  }
   const bitmap = await createImageBitmap(await (await fetch(uri)).blob());
   const { width, height } = before;
   const scale = bitmap.width / width;

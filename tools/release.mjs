@@ -4,14 +4,17 @@ const { version } = JSON.parse(readFileSync("dist/manifest.json"));
 mkdirSync("release", { recursive: true });
 // Keep the offline package small. Only the repository has the demo media.
 const repo = "dijinweng-blip/pixdiff";
-const readme = readFileSync("README.md", "utf8")
-  .replaceAll("./public/", "./")
-  .replaceAll(
-    "./docs/assets/",
-    `https://raw.githubusercontent.com/${repo}/v${version}/docs/assets/`,
-  )
-  .replaceAll("./docs/", `https://github.com/${repo}/blob/v${version}/docs/`);
-writeFileSync("dist/README.md", readme);
+// Acceptance builds can precede the version tag.
+for (const file of ["README.md", "README.en.md"]) {
+  const readme = readFileSync(file, "utf8")
+    .replaceAll("./public/", "./")
+    .replaceAll(
+      "./docs/assets/",
+      `https://raw.githubusercontent.com/${repo}/main/docs/assets/`,
+    )
+    .replaceAll("./docs/", `https://github.com/${repo}/blob/main/docs/`);
+  writeFileSync("dist/" + file, readme);
+}
 copyFileSync("PRIVACY.md", "dist/PRIVACY.md");
 copyFileSync("LICENSE", "dist/LICENSE");
 execFileSync(

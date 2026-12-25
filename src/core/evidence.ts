@@ -1,4 +1,10 @@
-import { desktopPair, layoutPlan, type Decision, type Notice, type ZonePlan } from "./layout";
+import {
+  desktopPair,
+  layoutPlan,
+  type Decision,
+  type Notice,
+  type ZonePlan,
+} from "./layout";
 import {
   paintIndex,
   labelIn,
@@ -41,6 +47,8 @@ export type Box = Record<"x" | "y" | "width" | "height", number> &
     role?: string;
     parent?: string;
     selector?: string;
+    semantic?: string;
+    component?: string;
     endSelector?: string;
     ignored?: boolean;
   };
@@ -127,6 +135,15 @@ export function parseCapture(input: unknown): Capture {
             : undefined
           : undefined,
     };
+    for (const key of ["semantic", "component"] as const) {
+      const value = b[key];
+      if (
+        typeof value === "string" &&
+        value.length <= 360 &&
+        !/[\x00-\x1f`]/.test(value)
+      )
+        clean[key] = value;
+    }
     if (b.kind && ["icon", "text", "container", "image"].includes(b.kind))
       clean.kind = b.kind;
     if (
@@ -604,8 +621,18 @@ export function inspect(
     }
     matched?.set(key, match);
     const slot = decision?.slot;
+    // When both DOM nodes are the same transparent wrapper, compare their
+    // own CSS. Paint-owner inference is for layers without a DOM counterpart.
+    const sameWrapper =
+      box.kind === "container" &&
+      match.kind === "container" &&
+      !box.background &&
+      !match.background &&
+      !!box.selector &&
+      (box.selector === match.selector ||
+        (!!box.semantic && box.semantic === match.semantic));
     let expected = box,
-      observed = resolve(match);
+      observed = sameWrapper ? match : resolve(match);
     const screen = !design.tiles && !actual.tiles;
     const l = screen && labelIn(box, design.boxes),
       r = screen && labelIn(match, actual.boxes);

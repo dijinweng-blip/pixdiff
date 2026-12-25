@@ -8,10 +8,10 @@
 
 ### Local-first visual & DOM QA in your Chrome Side Panel — built for AI coding
 
-**~175 KB, zero backend, 100% offline-by-default Chrome extension.**<br/>
-Compare live webpages against HTML prototypes, PNG/Figma exports, or Sketch artboards, verify exact style diffs locally, and copy **AI-ready fix checklists** straight into **Cursor, Codex, or Claude Code**.
+**Zero backend, 100% offline-by-default Chrome extension.**<br/>
+Compare live webpages against HTML prototypes, Figma selections, images or Sketch artboards, verify exact style diffs locally, and copy **AI-ready fix checklists** straight into **Cursor, Codex, or Claude Code**.
 
-[**→ Get Started (v1.3.2)**](#getting-started) · [**Features**](#what-you-can-do-with-pixdiff) · [**Privacy Policy**](./PRIVACY.md) · [**License**](./LICENSE)
+[**→ Get Started (v1.4.0)**](#getting-started) · [**Features**](#what-you-can-do-with-pixdiff) · [**Privacy Policy**](./PRIVACY.md) · [**License**](./LICENSE)
 
 [中文](./README.md) · **English**
 
@@ -23,7 +23,7 @@ Finished a page with Cursor, Codex, or Claude Code, and it looks *almost* right 
 
 ## Why PixDiff
 
-- 🎨 **Three design baselines — zero Sketch required.** Use any local HTML prototype or staging page as a live DOM baseline (full computed-style verification for font size, weight, color, border radius, dimensions, and spacing), drop/paste PNG/JPEG/WebP exports from Figma/MasterGo, or connect to local Sketch MCP (`31126/mcp`) for multi-artboard queues.
+- 🎨 **Four design baselines — zero Sketch required.** Use any local HTML prototype or staging page as a live DOM baseline (full computed-style verification for font size, weight, color, border radius, dimensions, and spacing), capture a Figma Desktop selection, drop/paste PNG/JPEG/WebP exports from Figma/MasterGo, or connect to local Sketch MCP (`31126/mcp`) for multi-artboard queues.
 - 🤖 **Bring your own coding agent (BYOA).** No proprietary model lock-in. Copy structured Markdown with page URL, viewport dimensions, exact DOM selectors, and unambiguous `design → actual (change to target)` instructions ready for Cursor, Codex, or Claude Code.
 - 🎯 **Engineering-grade noise reduction.** Multi-column region alignment, automatic grouping of repeated list-item issues (with affected row counts), long-page stitching, targeted single-component inspection, and one-click false-positive hiding synced across checklists and exported reports.
 - 🖥️ **100% local-first.** Runs entirely in your browser by default — no local daemon, no Node runtime, no cloud uploads, and zero LLM token spend.
@@ -57,7 +57,7 @@ Finished a page with Cursor, Codex, or Claude Code, and it looks *almost* right 
     <td width="50%" valign="top">
       <h3>🤖 AI-Ready Fix Handoff</h3>
       <ul>
-        <li>One-click <strong>Copy AI Fix Checklist</strong> in structured Markdown</li>
+        <li>One-click <strong>Copy AI fixes</strong> in structured Markdown</li>
         <li>Includes exact DOM selectors and target style values</li>
         <li>Optional user-configured OpenAI-compatible endpoint for AI deep review</li>
         <li>API keys stay strictly in local <code>chrome.storage.local</code> with zero auto-retries</li>
@@ -80,16 +80,24 @@ Finished a page with Cursor, Codex, or Claude Code, and it looks *almost* right 
   <img src="./docs/assets/screenshot-2-ai-handoff.png" alt="Copied AI-ready fix checklist with DOM selectors and target values" width="49%" />
 </p>
 
+## New in v1.4.0
+
+- **Figma Desktop MCP**. Open a design file in [Figma Desktop](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/), deselect everything, press `Shift + D` for Dev Mode and enable the desktop MCP server in the right sidebar. Select a frame, then use **Choose a baseline → Figma Desktop MCP** in PixDiff. Click **Run check** on the target page. Only the port of `http://127.0.0.1:3845/mcp` is configurable. If your seat or setup lacks MCP access, use a PNG or an HTML prototype.
+- **Measurement scope**. Figma imports the current selection with `get_screenshot`. Like PNG files, screenshots are aligned by width for pixel checks. Use a webpage or a Sketch artboard with layer metadata to verify exact style values.
+- **Language**. Settings offers Browser default, Simplified Chinese and English. Chinese locales default to Chinese and other locales to English. Results, copied instructions and offline reports use the local preference. Source text stays intact.
+- **Find the source**. Expand a finding or copy fixes to see a unique test ID, ID, semantic class or ARIA label, with a structural fallback. React and Vue development builds can also expose component names and source locations. Without that metadata, PixDiff uses DOM selectors alone.
+- **Project links**. Open the GitHub repository from the toolbar. Settings links to Issues and the privacy policy and includes the Commind announcement.
+
 ## Getting Started
 
-### 🖥️ Install the Prebuilt Package (Recommended, 30 seconds)
+### 🖥️ Install the offline package
 
 - **Chrome Web Store**: Coming soon (review materials in [`docs/chrome-web-store.md`](./docs/chrome-web-store.md)).
-- **GitHub Releases (Available now)**:
-  1. Download `pixdiff-v1.3.2.zip` from this repository's **Releases** page and extract it to a permanent folder.
+- **Local build / GitHub Releases**:
+  1. Extract `release/pixdiff-v1.4.0.zip` to a permanent folder. Build from source below during acceptance testing. Published versions are listed under [Releases](https://github.com/dijinweng-blip/pixdiff/releases).
   2. Open desktop Chrome (120+), navigate to `chrome://extensions/`, and enable **Developer mode** in the top right.
   3. Click **Load unpacked** and select the extracted folder containing `manifest.json`.
-  4. Pin **UI 像素走查 (PixDiff)** to your browser toolbar.
+  4. Pin **PixDiff · UI 像素走查** to your browser toolbar.
 
 ### 🧑‍💻 Build from Source
 
@@ -100,33 +108,33 @@ npm ci
 npm run release
 ```
 
-This runs TypeScript type checking, 55 automated unit tests, Vite production build, and packages `release/pixdiff-v1.3.2.zip`.
+This runs TypeScript type checking, all unit tests, Vite production build, and packages `release/pixdiff-v1.4.0.zip`.
 
 ## How it works
 
-1. **Pick a design baseline.** Drop/paste a PNG or Figma export, set another browser tab containing your HTML prototype as the live DOM baseline, or connect local Sketch MCP.
+1. **Pick a design baseline.** Drop/paste a PNG or Figma export, set another browser tab containing your HTML prototype as the live DOM baseline, or use local Figma or Sketch MCP.
 2. **Open your target webpage.** Switch to `localhost` or any live URL and open the side panel via toolbar icon or `⌥⇧Y` (`Alt + Shift + Y` on Windows/Linux).
-3. **Run local QA.** Click **Start QA** — PixDiff captures the viewport and computed DOM styles locally and produces verified, deduplicated diffs in seconds.
+3. **Run local QA.** Click **Run check** — PixDiff captures the viewport and computed DOM styles locally and produces verified, deduplicated diffs in seconds.
 4. **Inspect & filter.** Click any card to highlight the element on the page, fine-tune with onion skin or scoped component QA, and hide any intentional differences.
 5. **Hand off to AI or export.** Copy the structured AI fix checklist straight into Cursor / Codex / Claude Code, or export a single-file offline HTML report.
 
 ## Example AI-Ready Output
 
-Clicking **Copy AI Fix Checklist** generates a clean Markdown prompt you can paste directly into your coding agent:
+Clicking **Copy AI fixes** generates a clean Markdown prompt you can paste directly into your coding agent:
 
 ```markdown
-# UI 走查修复指令（可直接粘贴给 Cursor / Codex / Claude Code）
-> 请严格按每条问题的 DOM 选择器与目标值修改样式或文案（`设计值 → 实测值（改为 目标值）`），不要改动未列出的业务逻辑与布局结构。
+# UI fix instructions (Cursor / Codex / Claude Code)
+> Use the component locations, DOM selectors and target values below. Design → Actual (set to Design). Change only the listed styles or copy. Preserve unrelated layout and business logic.
 
-## UI 走查 · Event Detail Page
+## UI check · Event Detail Page
 - Target URL: localhost:5173/detail
 - Viewport: Design 390×844 · Actual 390×844 (2 hidden items excluded)
 
 ### P1 · 2 items
 - Primary CTA radius & font size mismatch — border-radius 24px → 8px (change to 24px); font-size 16px → 14px (change to 16px)
-  - Selector: DOM `button.cta-primary`
+  - Location: Component HeroCTA (src/components/HeroCTA.tsx:42) | DOM `button.cta-primary`
 - List subtitle contrast too light (affects 4 rows) — color #4B5563 → #9CA3AF (change to #4B5563)
-  - Selector: DOM `.feed-item .subtitle`
+  - Location: DOM `.feed-item .subtitle`
 ```
 
 ## Tech Stack
@@ -136,16 +144,16 @@ Clicking **Copy AI Fix Checklist** generates a clean Markdown prompt you can pas
 | Extension Shell | Chrome Extension Manifest V3 · Side Panel API · ActiveTab & Scripting |
 | UI | React 19 · TypeScript 5.9 · Lucide Icons · Vite 7 |
 | Verification Engine | Local DOM computed-style diffing · Multi-column & repeated-row grouping · Canvas pixel diff & click-through onion skin |
-| Testing & Build | Node Test Runner (55 unit tests) · `tsc --noEmit` · Playwright E2E verification |
-| Storage & Handoff | IndexedDB · `chrome.storage.local` · Self-contained HTML report · Optional local Sketch MCP (`31126/mcp`) |
+| Testing & Build | Node Test Runner (unit tests) · `tsc --noEmit` · Playwright E2E verification |
+| Storage & Handoff | IndexedDB · `chrome.storage.local` · Self-contained HTML report · Optional Figma Desktop MCP (`3845/mcp`) and Sketch MCP (`31126/mcp`) |
 
 ## Privacy & Local-First Guarantee
 
-PixDiff runs **100% locally offline by default**. It does not collect, store, or transmit personal data, browsing history, or webpage contents to the developer or any third party. Network requests occur only if you manually configure your own OpenAI-compatible API endpoint in Settings and explicitly click **AI Deep Review**. See [`PRIVACY.md`](./PRIVACY.md) for the full bilingual privacy policy.
+PixDiff runs **100% locally offline by default**. Screenshots, DOM properties, available component locations and history stay on your device. Review them before sharing. Project links open GitHub on click. Images are sent to an AI endpoint only if you manually configure your own OpenAI-compatible API endpoint in Settings and explicitly click **AI review**. See [`PRIVACY.md`](./PRIVACY.md) for the full bilingual privacy policy.
 
 ## Roadmap & Feedback
 
-- Feature requests and bug reports are welcome in **Issues** (e.g., direct **Figma baseline connector**, **React / Vue source component path capture**).
+- Feature requests and bug reports are welcome in [GitHub Issues](https://github.com/dijinweng-blip/pixdiff/issues). Remove private information before posting.
 - PixDiff is the standalone lightweight QA companion to **Commind** (an infinite canvas + multi-screen template workbench with MCP closed-loop delivery), coming soon — star the repo to follow updates.
 
 ## License & Commercial Terms
