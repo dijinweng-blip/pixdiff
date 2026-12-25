@@ -4,7 +4,9 @@
 
 这是一个 **170 KB、零后端、默认本地离线运行**的 Chrome 侧栏扩展。支持拿**前端原型网页（HTML/在线原型）、设计图（Figma/PNG 导出）或 Sketch 画板**作为基准，自动对比实测网页的字号、色值、圆角、间距与布局差异，并一键输出带精确 DOM 选择器的 **AI-Ready 修复清单**，直接粘给 Coding Agent 秒改。
 
-> 演示图位（发布前替换为 30 秒操作动图：左侧设计基准 vs 实测网页高亮 → 点击「复制研发清单」→ 粘贴进 Cursor / Codex 自动定位修复）
+![UI 像素走查实拍：对比网页基准、调节洋葱皮透明度并局部核对报名按钮](docs/assets/demo.gif)
+
+[查看整页差异标注](docs/assets/screenshot-1-visual-diff.png) · [查看报名按钮局部对照](docs/assets/screenshot-2-ai-handoff.png)
 
 ## 为什么不用“肉眼洋葱皮”？
 
