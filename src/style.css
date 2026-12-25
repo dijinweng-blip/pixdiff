@@ -104,12 +104,17 @@ header {
 }
 header strong {
   font-size: 16px;
+  white-space: nowrap;
+}
+@media (max-width: 335px) {
+  header strong span {
+    display: none;
+  }
 }
 .logo {
-  width: 23px;
-  height: 23px;
-  color: var(--blue);
-  stroke-width: 2.2;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
 }
 header button {
   color: var(--dim);

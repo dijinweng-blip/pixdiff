@@ -7,7 +7,6 @@ import { noticeLines, reviewHint } from "./core/coverage";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Gem,
   Settings2,
   History,
   Download,
@@ -671,8 +670,10 @@ function App() {
         }}
       />
       <header>
-        <Gem className="logo" />
-        <strong>UI 像素走查</strong>
+        <img className="logo" src="/icon48.png" alt="" />
+        <strong>
+          PixDiff<span> · UI 像素走查</span>
+        </strong>
         <span />
         <button
           title="历史记录"
@@ -702,7 +703,7 @@ function App() {
             ) : design && !design.board ? (
               <Picture />
             ) : (
-              <Gem />
+              <Layers />
             )}
           </i>
           <span>

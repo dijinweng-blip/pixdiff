@@ -3,7 +3,7 @@
 直接复制以下内容到 Chrome Web Store Developer Dashboard 即可提审。
 
 ## 1. 基础信息
-- **扩展名称**：UI 像素走查
+- **扩展名称**：PixDiff · UI 像素走查
 - **分类**：Developer Tools（开发者工具）
 - **语言**：中文（简体）
 - **一句话简介（132 字内）**：
@@ -12,7 +12,7 @@
   Compare webpages against HTML prototypes, PNG/Figma exports, or Sketch artboards locally, and copy AI-ready fix checklists for Cursor/Codex.
 
 ## 2. 详细描述
-UI 像素走查是一款 100% 本地离线运行的开发者侧栏扩展，帮助前端开发、UI 设计师和 AI 编程用户快速核对网页还原度，并直接生成可交给 Cursor / Codex / Claude Code 执行的像素级修复指令。
+PixDiff · UI 像素走查是一款 100% 本地离线运行的开发者侧栏扩展，帮助前端开发、UI 设计师和 AI 编程用户快速核对网页还原度，并直接生成可交给 Cursor / Codex / Claude Code 执行的像素级修复指令。
 
 核心功能：
 1. 三种设计基准：支持前端原型网页（全属性 DOM 计算样式比对）、设计图（PNG/JPEG/WebP 拖入或粘贴）以及本机 Sketch MCP 多画板批量入队。
