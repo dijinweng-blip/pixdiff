@@ -4,7 +4,7 @@
   <img src="./docs/assets/demo.gif" alt="UI 像素走查实拍演示：网页基准比对、核对按钮样式并复制 AI 修复指令" width="100%" />
 </a>
 
-# UI 像素走查
+# PixDiff · UI 像素走查
 
 ### 专为 AI 编程与前端还原度验收打造的本地像素走查工具
 
@@ -12,6 +12,8 @@
 拿前端原型网页、Figma/PNG 设计图或 Sketch 画板作基准，自动核实样式差值，一键生成 **Cursor / Codex / Claude Code** 可直接执行的修复指令。
 
 [**→ 立即上手（v1.3.2）**](#快速开始) · [**核心能力**](#你能用它做什么) · [**隐私政策**](./PRIVACY.md) · [**使用许可**](./LICENSE)
+
+**中文** · [English](./README.en.md)
 
 </div>
 
@@ -84,7 +86,7 @@
 
 - **Chrome 应用商店**：即将上线（提审材料见 [`docs/chrome-web-store.md`](./docs/chrome-web-store.md)），过审后可一键添加。
 - **GitHub Releases 离线包（立即可用）**：
-  1. 在本仓库 **Releases** 页面下载最新版 `sketch-web-qa-extension-v1.3.2.zip` 并解压到固定目录（请勿删除解压目录）。
+  1. 在本仓库 **Releases** 页面下载最新版 `pixdiff-v1.3.2.zip` 并解压到固定目录（请勿删除解压目录）。
   2. 打开桌面版 Chrome（120+），地址栏访问 `chrome://extensions/`，开启右上角**开发者模式**。
   3. 点击**「加载已解压的扩展程序」**，选择包含 `manifest.json` 的文件夹。
   4. 将**「UI 像素走查」**固定到浏览器工具栏即可开始使用。
@@ -149,5 +151,5 @@ npm run release
 ## 使用许可与商业授权
 
 - **免费使用**：© 2026 翁迪进（`dijinweng-blip`）。个人和企业可免费使用、修改本软件，包括内部部署、接单及交付走查报告。免费分发须保留许可和版权声明，修改版须标明变更内容及日期。详见[使用许可协议（第 2 版）](./LICENSE)。
-- **商业授权**：转售、收费分发、集成到对外提供的商业产品或服务中，或将插件功能作为收费服务提供，均须事先取得书面授权。可通过 [GitHub Issues](https://github.com/dijinweng-blip/ui-pixel-qa-extension/issues) 联系作者。
+- **商业授权**：转售、收费分发、集成到对外提供的商业产品或服务中，或将插件功能作为收费服务提供，均须事先取得书面授权。可通过 [GitHub Issues](https://github.com/dijinweng-blip/pixdiff/issues) 联系作者。
 - **第三方许可**：第三方组件与打包依赖许可分别见 [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt) 与 [`public/BUNDLED_LICENSES.txt`](./public/BUNDLED_LICENSES.txt)。

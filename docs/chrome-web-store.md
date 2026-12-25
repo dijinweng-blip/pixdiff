@@ -1,4 +1,4 @@
-# Chrome Web Store 上架提审材料（v1.3.2）
+# Chrome Web Store 上架提审材料（v1.3.2 · PixDiff）
 
 直接复制以下内容到 Chrome Web Store Developer Dashboard 即可提审。
 
@@ -52,4 +52,4 @@ UI 像素走查是一款 100% 本地离线运行的开发者侧栏扩展，帮�
 3. **README 顶部动图/演示图**：
    - `docs/assets/demo.gif`（约 19 秒），从网页基准走查到粘贴 AI 修复指令。
 4. **安装包**：
-   - `release/sketch-web-qa-extension-v1.3.2.zip`（运行 `npm run release` 产物）。
+   - `release/pixdiff-v1.3.2.zip`（运行 `npm run release` 产物）。

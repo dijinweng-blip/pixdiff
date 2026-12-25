@@ -1,5 +1,5 @@
 {
-  "name": "sketch-web-qa-extension",
+  "name": "pixdiff",
   "version": "1.3.2",
   "description": "100% local Chrome side-panel extension for pixel-level UI QA against HTML prototypes, PNG/Figma exports, or Sketch artboards, exporting AI-ready fix checklists for Cursor, Codex, and Claude Code.",
   "license": "SEE LICENSE IN LICENSE",

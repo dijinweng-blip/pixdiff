@@ -3,7 +3,7 @@ import { mkdirSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 const { version } = JSON.parse(readFileSync("dist/manifest.json"));
 mkdirSync("release", { recursive: true });
 // Keep the offline package small. Only the repository has the demo media.
-const repo = "dijinweng-blip/ui-pixel-qa-extension";
+const repo = "dijinweng-blip/pixdiff";
 const readme = readFileSync("README.md", "utf8")
   .replaceAll("./public/", "./")
   .replaceAll(
@@ -20,7 +20,7 @@ execFileSync(
     "-q",
     "-FS",
     "-r",
-    "../release/sketch-web-qa-extension-v" + version + ".zip",
+    "../release/pixdiff-v" + version + ".zip",
     ".",
     "-x",
     "*.DS_Store",
