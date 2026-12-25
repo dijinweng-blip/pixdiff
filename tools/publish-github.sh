@@ -14,7 +14,7 @@ if ! gh auth status >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -f "release/sketch-web-qa-extension-v1.3.1.zip" ]; then
+if [ ! -f "release/sketch-web-qa-extension-v1.3.2.zip" ]; then
   npm run release
 fi
 
@@ -41,20 +41,19 @@ gh repo edit "$FULL_NAME" \
   --add-topic design-to-code \
   --add-topic frontend
 
-if ! gh release view v1.3.1 --repo "$FULL_NAME" >/dev/null 2>&1; then
-  gh release create v1.3.1 release/sketch-web-qa-extension-v1.3.1.zip \
+if ! gh release view v1.3.2 --repo "$FULL_NAME" >/dev/null 2>&1; then
+  gh release create v1.3.2 release/sketch-web-qa-extension-v1.3.2.zip \
     --repo "$FULL_NAME" \
-    --title "UI 像素走查 v1.3.1" \
-    --notes "### 亮点更新（v1.3.1）
-- **去 Sketch 依赖，三种设计基准零门槛开测**：支持前端原型网页（全属性 DOM 计算样式比对）、设计图（PNG/JPEG/WebP 拖入或粘贴）、以及本机 Sketch MCP 多画板批量入队。
-- **AI-Ready 修复清单**：一键复制带页面地址、视口尺寸、精确 DOM 选择器与无歧义目标值的结构化 Markdown，直接粘贴给 Cursor / Codex / Claude Code 精准修复。
-- **工程级降噪**：重复列表同类差异合并（标出影响行数）、多栏分区核对、局部组件区域走查、单条误报隐藏/恢复。
-- **100% 本地离线隐私**：170 KB 零后端，不上传任何页面数据。
+    --title "UI 像素走查 v1.3.2" \
+    --notes "### 亮点更新（v1.3.2）
+- 修复网页原型误用图片比对的问题，支持核对 DOM 样式并复制带选择器和目标值的 AI 修复指令。
+- 更新双 HTML 实拍截图和操作演示。55 项自动化测试通过。
+- 个人与企业可免费用于内部工作和付费项目。转售、收费分发、对外商业集成或将插件功能作为收费服务提供，须事先获得书面授权。详见随包 LICENSE。
 
 ### 安装方式
-下载下方 \`sketch-web-qa-extension-v1.3.1.zip\` 解压，打开 Chrome 访问 \`chrome://extensions/\` 开启开发者模式，点击「加载已解压的扩展程序」选择解压目录即可。"
+下载下方 \`sketch-web-qa-extension-v1.3.2.zip\` 解压，打开 Chrome 访问 \`chrome://extensions/\` 开启开发者模式，点击「加载已解压的扩展程序」选择解压目录即可。"
 fi
 
 echo "完成！仓库与 Release 信息："
 gh repo view "$FULL_NAME" --json url,description -q '"Repo: \(.url)\nDesc: \(.description)"'
-gh release view v1.3.1 --repo "$FULL_NAME" --json url -q '"Release: \(.url)"'
+gh release view v1.3.2 --repo "$FULL_NAME" --json url -q '"Release: \(.url)"'

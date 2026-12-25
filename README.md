@@ -1,17 +1,17 @@
 <div align="center">
 
 <a href="./docs/assets/demo.gif">
-  <img src="./docs/assets/demo.gif" alt="UI 像素走查实拍演示：网页基准比对、洋葱皮叠图与局部核对" width="100%" />
+  <img src="./docs/assets/demo.gif" alt="UI 像素走查实拍演示：网页基准比对、核对按钮样式并复制 AI 修复指令" width="100%" />
 </a>
 
 # UI 像素走查
 
 ### 专为 AI 编程与前端还原度验收打造的本地像素走查工具
 
-**170 KB、零后端、100% 本地离线运行的 Chrome 侧栏扩展。**<br/>
+**约 175 KB、零后端、100% 本地离线运行的 Chrome 侧栏扩展。**<br/>
 拿前端原型网页、Figma/PNG 设计图或 Sketch 画板作基准，自动核实样式差值，一键生成 **Cursor / Codex / Claude Code** 可直接执行的修复指令。
 
-[**→ 立即上手（v1.3.1）**](#快速开始) · [**核心能力**](#你能用它做什么) · [**隐私政策**](./PRIVACY.md) · [**使用许可**](./LICENSE)
+[**→ 立即上手（v1.3.2）**](#快速开始) · [**核心能力**](#你能用它做什么) · [**隐私政策**](./PRIVACY.md) · [**使用许可**](./LICENSE)
 
 </div>
 
@@ -26,7 +26,7 @@
 - 🎯 **工程级降噪，不刷屏误报。** 内置多栏分区核对、重复列表同类差异合并（标出影响行数）、长页自动分片拼接、组件级局部区域走查，以及单条误报一键隐藏/恢复（自动同步过滤研发清单与离线报告）。
 - 🖥️ **100% 本地优先（Local-First）。** 默认全程在浏览器本地计算，不启动本地服务器、不安装 Node 依赖、不上传页面截图到云端、不消耗大模型 Token。
 - 📤 **一键导出离线交付件。** 支持导出单文件离线 HTML 报告，断网可直接打开、按 P0/P1/P2 筛选并双图对照，方便发给研发或客户留档。
-- 🛡️ **透明可控，非商业免费使用。** 源码公开可审计，个人学习、非商业研究与个人项目免费使用（详见 [使用许可](#使用许可与商业授权)）。
+- 🛡️ **个人与企业免费使用。** 源码公开可审计，企业内部部署、日常工作和付费客户项目均可免费使用。转售、商业集成等用途详见[使用许可](#使用许可与商业授权)。
 
 ## 你能用它做什么
 
@@ -75,7 +75,7 @@
 
 <p align="center">
   <img src="./docs/assets/screenshot-1-visual-diff.png" alt="整页视觉差异标注与侧栏结果列表" width="49%" />
-  <img src="./docs/assets/screenshot-2-ai-handoff.png" alt="局部组件精准核对与设计稿实测对比" width="49%" />
+  <img src="./docs/assets/screenshot-2-ai-handoff.png" alt="从侧栏复制 AI 修复指令并粘贴到 Markdown 预览页" width="49%" />
 </p>
 
 ## 快速开始
@@ -84,7 +84,7 @@
 
 - **Chrome 应用商店**：即将上线（提审材料见 [`docs/chrome-web-store.md`](./docs/chrome-web-store.md)），过审后可一键添加。
 - **GitHub Releases 离线包（立即可用）**：
-  1. 在本仓库 **Releases** 页面下载最新版 `sketch-web-qa-extension-v1.3.1.zip` 并解压到固定目录（请勿删除解压目录）。
+  1. 在本仓库 **Releases** 页面下载最新版 `sketch-web-qa-extension-v1.3.2.zip` 并解压到固定目录（请勿删除解压目录）。
   2. 打开桌面版 Chrome（120+），地址栏访问 `chrome://extensions/`，开启右上角**开发者模式**。
   3. 点击**「加载已解压的扩展程序」**，选择包含 `manifest.json` 的文件夹。
   4. 将**「UI 像素走查」**固定到浏览器工具栏即可开始使用。
@@ -98,7 +98,7 @@ npm ci
 npm run release
 ```
 
-命令会依次执行 TypeScript 类型检查、54 项单元测试、Vite 生产构建与 zip 打包，产物输出至 `release/` 目录。
+命令会依次执行 TypeScript 类型检查、55 项单元测试、Vite 生产构建与 zip 打包，产物输出至 `release/` 目录。
 
 ## 工作原理
 
@@ -134,7 +134,7 @@ npm run release
 | 扩展容器 | Chrome Extension Manifest V3 · Side Panel API · ActiveTab & Scripting |
 | 前端界面 | React 19 · TypeScript 5.9 · Lucide Icons · Vite 7 |
 | 走查引擎 | 纯本地 DOM 计算样式比对 · 多栏分区与重复行聚合 · Canvas 像素差异与洋葱皮叠层 |
-| 测试与构建 | Node Test Runner（54 项自动化单测）· `tsc --noEmit` · Playwright 端到端实测 |
+| 测试与构建 | Node Test Runner（55 项自动化单测）· `tsc --noEmit` · Playwright 端到端实测 |
 | 数据与交付 | IndexedDB · `chrome.storage.local` · 单文件离线 HTML 报告 · 可选 Sketch MCP (`31126/mcp`) |
 
 ## 隐私与数据说明
@@ -148,6 +148,6 @@ npm run release
 
 ## 使用许可与商业授权
 
-- **非商业许可**：版权所有 © 2026 翁迪进（`dijinweng-blip`）。本项目采用 [**UI 像素走查 非商业使用许可协议（第 1 版）**](./LICENSE)。个人学习、非营利教学、非商业研究及个人非商业项目可免费使用、修改与免费分发；分发时须保留许可与版权声明，修改版须标明变更内容与日期。
-- **商业授权**：企业内部使用、付费客户项目、转售及商业产品集成均须事先取得书面授权，请通过本仓库 **Issues** 联系作者。
+- **免费使用**：© 2026 翁迪进（`dijinweng-blip`）。个人和企业可免费使用、修改本软件，包括内部部署、接单及交付走查报告。免费分发须保留许可和版权声明，修改版须标明变更内容及日期。详见[使用许可协议（第 2 版）](./LICENSE)。
+- **商业授权**：转售、收费分发、集成到对外提供的商业产品或服务中，或将插件功能作为收费服务提供，均须事先取得书面授权。可通过 [GitHub Issues](https://github.com/dijinweng-blip/ui-pixel-qa-extension/issues) 联系作者。
 - **第三方许可**：第三方组件与打包依赖许可分别见 [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt) 与 [`public/BUNDLED_LICENSES.txt`](./public/BUNDLED_LICENSES.txt)。

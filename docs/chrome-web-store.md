@@ -1,4 +1,4 @@
-# Chrome Web Store 上架提审材料（v1.3.1）
+# Chrome Web Store 上架提审材料（v1.3.2）
 
 直接复制以下内容到 Chrome Web Store Developer Dashboard 即可提审。
 
@@ -43,13 +43,13 @@ UI 像素走查是一款 100% 本地离线运行的开发者侧栏扩展，帮�
 - **独立隐私政策文件**：仓库根目录 `PRIVACY.md`（公开推送后，将 GitHub 仓库的 `PRIVACY.md` 链接填入 Chrome Web Store 的 Privacy Policy URL 字段）。
 - **数据使用勾选**：全部勾选「不收集 / 不出售 / 不用于广告或信用评估」。
 
-## 6. 视觉素材规格（交由 Codex 生成与实拍）
+## 6. 视觉素材与安装包
 1. **商店截图（必需，至少 2 张，严格 `1280×800` PNG，无透明通道）**：
-   - `docs/assets/screenshot-1-visual-diff.png`：左侧目标网页差异高亮 + 右侧「UI 像素走查」侧栏差异卡片列表。
-   - `docs/assets/screenshot-2-ai-handoff.png`：一键「复制研发清单」后的 AI-Ready 修复指令效果与洋葱皮/局部走查能力。
+   - `docs/assets/screenshot-1-visual-diff.png`：双 HTML 走查实拍，左侧标出差异，右侧显示 3 张已核实卡片（2 条 P1、1 条 P2）。
+   - `docs/assets/screenshot-2-ai-handoff.png`：侧栏「已复制」状态与粘贴到本地 Markdown 预览页的修复指令。
 2. **小型宣传图块（推荐，`440×280` PNG，无透明通道）**：
    - `docs/assets/promo-small-440x280.png`：简洁高对比的「UI 像素走查 · 100% 本地离线 · AI-Ready 修复清单」封面图。
 3. **README 顶部动图/演示图**：
-   - `docs/assets/demo.gif`（可选，15–25 秒，≤ 4MB）或直接复用两张 `1280×800` 截图。
+   - `docs/assets/demo.gif`（约 19 秒），从网页基准走查到粘贴 AI 修复指令。
 4. **安装包**：
-   - `release/sketch-web-qa-extension-v1.3.1.zip`（运行 `npm run release` 产物）。
+   - `release/sketch-web-qa-extension-v1.3.2.zip`（运行 `npm run release` 产物）。

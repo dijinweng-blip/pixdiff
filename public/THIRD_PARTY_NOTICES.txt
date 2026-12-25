@@ -2,4 +2,4 @@
 
 本扩展随包分发 React、React DOM、Scheduler 和 Lucide React。
 这些组件的版权声明和许可全文见同目录下的 BUNDLED_LICENSES.txt。
-本项目的非商业使用许可不改变这些组件各自的许可条款。
+本项目的使用许可不改变这些组件各自的许可条款。
