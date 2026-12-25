@@ -72,6 +72,7 @@ npm run release
 - 欢迎在 GitHub Issues 提交你最想要的能力（如 **Figma 直连基准**、**React / Vue 源码组件路径抓取**）。
 - 本扩展是开源设计交付工作台 **Commind（无限画布 + 中文多屏模板改版 + MCP 闭环）** 的独立轻量走查组件，主仓与中文多屏模板包即将陆续开源，欢迎 Star 关注后续更新。
 
-## 许可说明
+## 隐私与许可
 
-本地检测与报告适配自 Infinite Canvas 的 MIT 授权代码（基线 `81e41ee`），版权和许可见 `public/THIRD_PARTY_NOTICES.txt`，打包依赖许可见 `public/BUNDLED_LICENSES.txt`。
+- **隐私政策**：详见 [`PRIVACY.md`](./PRIVACY.md)（默认 100% 本地离线运行，不收集任何个人数据）。
+- **开源许可**：本项目采用 [MIT License](./LICENSE)。本地检测与报告适配自 Infinite Canvas 的 MIT 授权代码（基线 `81e41ee`），第三方与打包依赖许可见 `public/THIRD_PARTY_NOTICES.txt` 与 `public/BUNDLED_LICENSES.txt`。
