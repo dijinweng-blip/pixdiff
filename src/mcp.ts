@@ -1,3 +1,4 @@
+import { selectedFrame, textLayers } from "./figma";
 import type { Board } from "./core/session";
 import { listScript, properties } from "./scripts";
 type Part = { type: string; text?: string; mimeType?: string; data?: string };
@@ -174,15 +175,43 @@ export function validPort(value: string) {
 }
 
 export async function figmaScreenshot(port = defaultFigmaPort) {
+  return (await figmaSelection(port, false)).image;
+}
+
+export async function figmaSelection(
+  port = defaultFigmaPort,
+  withLayers = true,
+) {
+  let frame: ReturnType<typeof selectedFrame>;
+  let context: Part[] = [];
   if (!validPort(String(port))) throw Error("请输入 1 到 65535 之间的本机端口");
   let parts: Part[];
   const empty = "请在 Figma 中选中一个画板或图层，再重试。";
   try {
     const call = await localTools("http://127.0.0.1:" + Number(port) + "/mcp");
-    // No nodeId means the active selection on the desktop server.
-    parts = await call("get_screenshot", {});
+    // A page listing indicates *no selection*. Some desktop versions still
+    // return a page screenshot in this state. Never accept it as a frame.
+    if (withLayers) {
+      const metadata = await call("get_metadata", {}).catch((e) => {
+        // Older servers may expose screenshots only. Never swallow selection
+        // or transport errors and accidentally capture the entire page.
+        if (
+          /unknown tool|unsupported tool|(?:tool|get_metadata|method).*?(?:not found|not supported|not available)/i.test(
+            e.message,
+          )
+        )
+          return [];
+        throw e;
+      });
+      frame = selectedFrame(metadata);
+    }
+    const target = frame ? { nodeId: frame.id } : {};
+    parts = await call("get_screenshot", target);
+    if (frame?.layers.length && parts.some((p) => p.type === "image"))
+      context = await call("get_design_context", target).catch(() => []);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message.startsWith("请在 Figma 中只选中")) throw error;
     if (/select|no node|选中|选区/i.test(message)) throw Error(empty);
     if (message.includes("96 MB")) throw error;
     throw Error(
@@ -204,5 +233,13 @@ export async function figmaScreenshot(port = defaultFigmaPort) {
   }
   const buffer = new Uint8Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
-  return new Blob([buffer], { type: image.mimeType });
+  return {
+    image: new Blob([buffer], { type: image.mimeType }),
+    name: frame?.name ?? "Figma",
+    meta: frame && {
+      width: frame.width,
+      height: frame.height,
+      boxes: textLayers(frame.layers, context),
+    },
+  };
 }

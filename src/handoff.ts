@@ -44,7 +44,8 @@ export function location(
   add(f.bounds?.actual);
   const x = f.right.x * actual.width,
     y = f.right.y * actual.height;
-  if (!locations.length) add(hit(actual, x, y));
+  // Pixel cells do not identify a DOM node, even if one happens to be at the center.
+  if (!locations.length && !f.id.startsWith("@cell")) add(hit(actual, x, y));
   for (const box of f.targets ?? []) {
     if (locations.length >= 3) break;
     add(box);
@@ -126,6 +127,16 @@ function formatSection(
   });
   if (!groups.length) return "";
   const meta: string[] = [];
+  if (
+    "sourceKind" in p.design &&
+    p.design.sourceKind === "figma" &&
+    Math.abs(p.design.width - p.actual.width) >= 1
+  )
+    meta.push(
+      en
+        ? "- Different viewport widths. Check responsive rules before changing text styles."
+        : "- 设计与实测宽度不同，请先确认响应式规则，再修改文字样式。",
+    );
   const pageUrl = url || p.actual.url;
   if (pageUrl) meta.push((en ? "- Page: " : "- 实测页面：") + line(pageUrl));
   if (en)

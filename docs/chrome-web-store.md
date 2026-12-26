@@ -15,7 +15,7 @@
 PixDiff · UI 像素走查是一款默认 100% 本地离线运行的开发者侧栏扩展，帮助前端开发、UI 设计师和 AI 编程用户快速核对网页还原度，并直接生成可交给 Cursor / Codex / Claude Code 执行的像素级修复指令。
 
 核心功能：
-1. 四种设计基准：Figma 本机 MCP 选区截图、前端原型网页（全属性 DOM 计算样式比对）、设计图（PNG/JPEG/WebP 拖入或粘贴）以及本机 Sketch MCP 多画板批量入队。
+1. 四种设计基准：Figma 本机 MCP 选区及可核实的文字样式、前端原型网页（全属性 DOM 计算样式比对）、设计图（PNG/JPEG/WebP 拖入或粘贴）以及本机 Sketch MCP 多画板批量入队。
 2. AI-Ready 修复清单：一键复制带语义 DOM 选择器、可用的 React / Vue 开发态组件与文件位置、视口尺寸与「设计值 → 实测值（改为 目标值）」的结构化 Markdown，直接粘贴给 Coding Agent 精准修改。
 3. 工程级降噪：自动合并重复列表同类差异、支持多栏分区核对、局部组件区域走查、长页自动分片与一键隐藏/恢复误报。
 4. 洋葱皮与离线报告：内置不拦截点击的洋葱皮叠图工具，支持导出可断网打开的 HTML 走查报告。
@@ -36,7 +36,7 @@ PixDiff · UI 像素走查是一款默认 100% 本地离线运行的开发者侧
 - **storage**：
   Stores user preferences, hidden false-positive filters, and optional user-configured model settings locally on the device (`chrome.storage.local`).
 - **host_permissions (`localhost` / `127.0.0.1` / `file:///var/folders/*`)**：
-  Connects to local Sketch MCP (port 31126) and Figma Desktop MCP (`http://127.0.0.1:3845/mcp`, port configurable). Figma uses only get_screenshot for the current selection. File access is used for local temporary Sketch exports.
+  Connects to local Sketch MCP (port 31126) and Figma Desktop MCP (`http://127.0.0.1:3845/mcp`, port configurable). For the selected Figma frame, PixDiff calls get_metadata and get_screenshot, plus get_design_context for available text styles. It never executes generated code or follows asset links. File access is used for local temporary Sketch exports.
 - **optional_host_permissions (`https://*/*`)**：
   Requested only if the user explicitly configures a custom OpenAI-compatible API endpoint and grants permission to that specific domain for optional AI deep review. No external hosts are accessed by default.
 
@@ -47,7 +47,7 @@ PixDiff · UI 像素走查是一款默认 100% 本地离线运行的开发者侧
 ## v1.4.0 验收路径
 
 - 工具栏打开侧栏，在设置切换语言。使用 HTML 基准比对后核对语义选择器、复制清单和离线 HTML 报告。生产环境可能没有组件路径。
-- 可选 Figma 验收需要支持桌面 MCP 的席位。在 Figma Desktop 按 `Shift + D` 进入开发模式，右栏开启 Desktop MCP 后选中一个画板。侧栏选择「Figma 本机 MCP」拉取截图，按宽度对齐进行像素检查。无服务时可改用 PNG 或网页。
+- 可选 Figma 验收需要支持桌面 MCP 的席位。在 Figma Desktop 按 `Shift + D` 进入开发模式，右栏开启 Desktop MCP 后选中一个画板。侧栏选择「Figma 本机 MCP」拉取画板，核对两侧唯一且位置相近的同文图层的明确文字样式。无可靠匹配时退回图片比对，差异需人工确认。无服务时可改用 PNG 或网页。
 - GitHub 按钮打开仓库，设置底部提供 Issues、隐私政策和 Commind 预告。
 
 ## 6. 视觉素材与安装包

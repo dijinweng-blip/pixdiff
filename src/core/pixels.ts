@@ -211,3 +211,23 @@ export function appearance(l: Grid, r: Grid, icon = false) {
         ? "颜色不同"
         : "画面不同";
 }
+
+// With a downsampled preview the first pixel of a cell can cross the
+// foreground threshold, changing the whole mask without changing the image.
+// Require either one scanline's worth of strong changes or a broad shift.
+export function thumbnailAppearance(l: Grid, r: Grid) {
+  const diff = appearance(l, r);
+  if (!diff) return;
+  let strong = 0,
+    total = 0;
+  for (let i = 0; i < stride; i += 4) {
+    const delta = Math.max(
+      Math.abs(l[i] - r[i]),
+      Math.abs(l[i + 1] - r[i + 1]),
+      Math.abs(l[i + 2] - r[i + 2]),
+    );
+    if (delta > 42) strong++;
+    total += delta;
+  }
+  if (strong >= side || total >= 6 * side * side) return diff;
+}

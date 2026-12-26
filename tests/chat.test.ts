@@ -206,3 +206,10 @@ test("跨栏同文案、相同位置多个图标不强行认作同一控件", ()
   assert.equal(matched.get("@nav")?.key, "@dom-0");
   assert.equal(matched.has("@icon"), false);
 });
+test("Figma 长页缩略图按网页宽度判断滚动范围，单屏图片不放大滚动", async (t) => {
+  browser(t, 1024, 6714);
+  assert.equal((await prepareCapture(tab, 800, 600)).bounds.viewport, true);
+  const { bounds, move } = await prepareCapture(tab, 1024, 217);
+  assert.equal(bounds.total, 6714);
+  await move("restore");
+});

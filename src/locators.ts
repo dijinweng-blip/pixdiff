@@ -40,6 +40,33 @@ export function inspectElements(paths: string[]) {
     for (const key of candidates(el))
       unique.set(key, unique.has(key) ? null : el);
   }
+  // Resolve a short, unique path from the closest named ancestor before
+  // falling back to the full ordinal chain. Test sibling uniqueness locally.
+  function scoped(el: Element) {
+    const suffix: string[] = [];
+    let node: Element | null = el;
+    for (let depth = 0; node && depth < 9; depth++) {
+      const anchor = candidates(node).find((key) => unique.get(key) === node);
+      if (anchor) return [anchor, ...suffix].join(" > ");
+      const parent: Element | null = node.parentElement;
+      if (!parent || parent === document.body || parent.children.length > 200)
+        break;
+      const tag = node.localName;
+      const siblings = Array.from(parent.children).filter(
+        (s) => s.localName === tag,
+      );
+      const named = candidates(node).find(
+        (key) => !siblings.some((s) => s !== node && s.matches(key)),
+      );
+      const part =
+        named ||
+        (siblings.length === 1
+          ? tag
+          : tag + ":nth-of-type(" + (siblings.indexOf(node) + 1) + ")");
+      suffix.unshift(part);
+      node = parent;
+    }
+  }
   function component(el: Element) {
     const own = (o: unknown, key: string) =>
       o == null ? undefined : Object.getOwnPropertyDescriptor(o, key)?.value;
@@ -124,7 +151,7 @@ export function inspectElements(paths: string[]) {
         el = el.children[Number(match[1]) - 1];
         if (!el) return null;
       }
-      const semantic = candidates(el).find((key) => unique.get(key) === el);
+      const semantic = scoped(el);
       try {
         return { semantic, component: component(el) };
       } catch {

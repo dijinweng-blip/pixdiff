@@ -26,6 +26,13 @@ const english: Record<string, string> = {
   "支持多画板队列、抓取网页基准或拖入图片": "Web page, Figma, Sketch or image",
   "Figma 本机 MCP": "Figma Desktop MCP",
   "抓取 Figma 选区": "Import Figma selection",
+  仅图片: "Image only",
+  "请在 Figma 中只选中一个画板或图层，再重试。":
+    "Select exactly one frame or layer in Figma and retry.",
+  "Figma 仅核对唯一同文图层的明确文字样式，预览为缩略图":
+    "Figma checks explicit text styles on unique text matches only. Preview is a thumbnail.",
+  "未匹配到可核实的 Figma 文字样式，仅对比重叠区域的像素":
+    "No verifiable Figma text style matches. Pixel check in overlapping areas only.",
   "Figma 选区": "Figma selection",
   语言: "Language",
   跟随浏览器: "Browser default",

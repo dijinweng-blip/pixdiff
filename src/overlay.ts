@@ -227,7 +227,7 @@ function overlay(a: Action) {
     stage.style.transform = "translate(" + -v.left + "px," + -v.top + "px)";
     marks = original.map((m) => follow(m, v));
     covMarks = origCov.map((m) => follow(m, v));
-    const idx = hover >= 0 ? hover : chosen,
+    const idx = chosen >= 0 ? chosen : hover,
       m = marks[idx];
     for (let i = 0; i < covMarks.length; i++) {
       const b = covMarks[i].box;

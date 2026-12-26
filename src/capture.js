@@ -391,9 +391,13 @@ function pane(action, offset = 0, designHeight = 0, imageWidth = 0) {
   const key = "__sketchFollowScroll";
   if (action === "start") {
     window[key]?.restore();
-    // Raw images may be Retina exports. Never upscale a single-screen
-    // image into a long design just because the browser is wider.
-    if (imageWidth > innerWidth) designHeight *= innerWidth / imageWidth;
+    // Scale Retina exports down. Only upscale very tall thumbnails (e.g.
+    // Figma's 1024px preview) so ordinary single-screen images stay put.
+    if (
+      imageWidth > innerWidth ||
+      (imageWidth > 0 && designHeight >= imageWidth * 3)
+    )
+      designHeight *= innerWidth / imageWidth;
     const rootNode = document.scrollingElement;
     if (!rootNode) throw Error("页面尚未加载完成");
     delete window.__qaPane;

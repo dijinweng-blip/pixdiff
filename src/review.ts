@@ -1,9 +1,10 @@
 import type { Box, Capture, Pair } from "./core/evidence";
-import { sample, appearance } from "./core/pixels";
+import { sample, appearance, thumbnailAppearance } from "./core/pixels";
 import { auditLocal, NoMatchError } from "./core/local-audit";
 import { visual, type Finding } from "./core/visual";
 import { client, type Config } from "./model";
 import { asPair, page, type PagePair } from "./core/session";
+import { figmaReview } from "./figma-review";
 import type { Design } from "./source";
 export type RecordQA = PagePair & {
   design: Design;
@@ -32,22 +33,31 @@ export async function examine(
   };
   const pair = asPair(record);
   const structured = Boolean(design.board || design.sourceKind === "web");
-  const local = structured
-    ? await auditLocal(pair, signal).catch((error) => {
-        if (!(error instanceof NoMatchError)) throw error;
-        if (!config) throw error;
-        return {
-          findings: [],
-          coverage: {
-            total: design.boxes.filter((b) => b.kind === "text").length,
-            fonts: 0,
-            text: 0,
-            visuals: 0,
-            warning: "图层与 DOM 未可靠匹配，仅展示视觉复核结果",
-          },
-        };
-      })
-    : await imageReview(pair, signal);
+  const figma =
+    design.sourceKind === "figma" && design.boxes.length
+      ? figmaReview(pair)
+      : undefined;
+  const local = figma?.coverage.text
+    ? figma
+    : structured
+      ? await auditLocal(pair, signal).catch((error) => {
+          if (!(error instanceof NoMatchError)) throw error;
+          if (!config) throw error;
+          return {
+            findings: [],
+            coverage: {
+              total: design.boxes.filter((b) => b.kind === "text").length,
+              fonts: 0,
+              text: 0,
+              visuals: 0,
+              warning: "图层与 DOM 未可靠匹配，仅展示视觉复核结果",
+            },
+          };
+        })
+      : await imageReview(pair, signal, design.sourceKind === "figma");
+  if (design.sourceKind === "figma" && local !== figma)
+    local.coverage.warning =
+      "未匹配到可核实的 Figma 文字样式，仅对比重叠区域的像素";
   record.issues = local.findings;
   record.coverage = local.coverage;
   if (config)
@@ -62,6 +72,7 @@ export async function examine(
 async function imageReview(
   { design: d, actual: a }: Pair,
   signal: AbortSignal,
+  thumbnail: boolean,
 ) {
   const k = d.width / a.width,
     boxes: Box[] = [],
@@ -94,7 +105,9 @@ async function imageReview(
   const findings: Finding[] = [];
   let last = -1;
   for (let i = 0; i < boxes.length; i++) {
-    const diff = appearance(l[i], r[i]);
+    const diff = thumbnail
+      ? thumbnailAppearance(l[i], r[i])
+      : appearance(l[i], r[i]);
     if (!diff) continue;
     const b = boxes[i],
       ref = refs[i];

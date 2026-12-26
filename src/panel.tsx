@@ -1,6 +1,6 @@
 import { message, resolveLanguage, translator, type Preference } from "./i18n";
 import { displayFinding, displayRow } from "./presentation";
-import { defaultFigmaPort, validPort, figmaScreenshot } from "./mcp";
+import { defaultFigmaPort, validPort, figmaSelection } from "./mcp";
 import { Github, Figma } from "lucide-react";
 import { Detail, SelectRegion, type Picked } from "./Detail";
 import { pickRegion, cut } from "./region";
@@ -118,12 +118,14 @@ function App() {
     seq.current++;
     setListing(false);
     void task("抓取 Figma 选区", async () => {
-      const blob = await figmaScreenshot(figmaPort);
-      const frame = await designFor(blob, "Figma").catch((error) => {
-        if (error?.name === "InvalidStateError")
-          throw Error("Figma 截图无效，请重选画板或拖入 PNG。");
-        throw error;
-      });
+      const { image: blob, name, meta } = await figmaSelection(figmaPort);
+      const frame = await designFor(blob, name, undefined, meta).catch(
+        (error) => {
+          if (error?.name === "InvalidStateError")
+            throw Error("Figma 截图无效，请重选画板或拖入 PNG。");
+          throw error;
+        },
+      );
       choose({ ...frame, sourceKind: "figma" });
     });
   }
@@ -806,7 +808,7 @@ function App() {
           </i>
           <span>
             <b>
-              {design?.sourceKind === "figma"
+              {design?.sourceKind === "figma" && design.name === "Figma"
                 ? t("Figma 选区")
                 : design?.name || t("选择设计基准")}
             </b>
@@ -818,7 +820,8 @@ function App() {
                   (design.sourceKind === "web"
                     ? " · " + t("网页基准")
                     : design.sourceKind === "figma"
-                      ? " · Figma MCP"
+                      ? " · Figma MCP" +
+                        (design.boxes.length ? "" : " · " + t("仅图片"))
                       : design.board
                         ? " · Sketch"
                         : " · " + t("图片"))

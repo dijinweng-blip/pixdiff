@@ -131,7 +131,11 @@ export async function capture(
   progress: (text: string) => void,
 ) {
   // Bitmap-only designs are compared at the page width, not at Retina pixels.
-  const structured = Boolean(design.board || design.sourceKind === "web");
+  const structured = Boolean(
+    design.board ||
+    design.sourceKind === "web" ||
+    (design.sourceKind === "figma" && design.boxes.length),
+  );
   const area = await prepareCapture(
     tab,
     design.height,
