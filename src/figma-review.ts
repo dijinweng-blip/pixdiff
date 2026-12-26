@@ -1,3 +1,6 @@
+import { changedLabels, paragraphs, type Anchor } from "./figma-copy";
+import { insets, arrows, tokenRows, preview } from "./figma-decoration";
+import { sameShadow } from "./core/shadow";
 import {
   equivalent,
   type Box,
@@ -60,8 +63,10 @@ function* anchors(d: Capture, a: Capture) {
   const targets = byText(a);
   for (const [text, left] of byText(d)) {
     const right = targets.get(text);
-    if (!right || right.length !== left.length || left.length > 20) continue;
-    const repeated = left.length > 1;
+    if (!right || Math.max(left.length, right.length) > 20) continue;
+    // A missing/animated copy in a distant section must not disqualify
+    // a stable pair here. Still require reciprocal uniqueness below.
+    const repeated = left.length > 1 || right.length > 1;
     const near = (l: Box, r: Box) => {
       const p = center(d, l),
         q = center(a, r);
@@ -81,9 +86,23 @@ function* anchors(d: Capture, a: Capture) {
   }
 }
 
-function surrounds(b: Box, label: Box) {
+function surrounds(b: Box, label: Box, design = false) {
   const x = label.x + label.width / 2,
     y = label.y + label.height / 2;
+  // A one-line label can have an extra empty line in its Figma frame.
+  // Match its first line only when the control is tightly centered on it.
+  const line = Number(label.lineHeight);
+  if (
+    design &&
+    line > 0 &&
+    Math.abs(label.height - 2 * line) <= 1 &&
+    !label.text?.includes("\n") &&
+    Math.abs(b.height - line) < line * 0.15 &&
+    Math.abs(x - b.x - b.width / 2) <= 2 &&
+    Math.abs(label.y + line / 2 - b.y - b.height / 2) <= 2 &&
+    label.width <= b.width + 1
+  )
+    return true;
   return (
     x >= b.x &&
     x <= b.x + b.width &&
@@ -101,7 +120,10 @@ function compare(
   d: Box,
   a: Box,
   keys: readonly (
-    (typeof paint)[number] | (typeof typography)[number] | (typeof size)[number]
+    | (typeof paint)[number]
+    | (typeof typography)[number]
+    | (typeof size)[number]
+    | "text"
   )[],
 ) {
   const details: Issue[] = [];
@@ -117,6 +139,8 @@ function compare(
       continue;
     checked = true;
     if (property === "radius" && pill(d) && pill(a)) continue;
+    if (property === "shadow" && sameShadow(String(expected), String(value)))
+      continue;
     if (equivalent(property, expected, value)) continue;
     details.push({
       id: d.key + ":" + property,
@@ -128,7 +152,10 @@ function compare(
       x: a.x,
       y: a.y,
       selector: a.selector,
-      advice: labels[property] + "调整为 " + format(String(expected), property),
+      advice:
+        property === "text"
+          ? "文案按设计稿核对"
+          : labels[property] + "调整为 " + format(String(expected), property),
     });
   }
   return { details, checked };
@@ -177,7 +204,20 @@ export function figmaReview({ design, actual }: Pair) {
   const matches = new Map<Box, Set<Box>>(),
     inverse = new Map<Box, Set<Box>>();
   const labelsByShape = new Map<Box, Box>();
-  const pairs = Array.from(anchors(design, actual));
+  const pairs: Anchor[] = Array.from(anchors(design, actual));
+  const words = design.boxes.filter(
+    (b) => visible(design, b) && b.kind === "text" && b.text,
+  );
+  const domText = actual.boxes.filter(
+    (b) => visible(actual, b) && b.kind === "text" && b.text,
+  );
+  const near = ({ label, dom }: Anchor) =>
+    Math.abs(center(design, label).y - center(actual, dom).y) < 0.1 &&
+    Math.abs(center(design, label).x - center(actual, dom).x) < 0.25;
+  pairs.push(
+    ...changedLabels(words, domText, pairs).filter(near),
+    ...paragraphs(words, domText, pairs).filter(near),
+  );
   for (const { label, dom } of pairs) {
     const parents: Box[] = [];
     for (let path = dom.selector!; path;) {
@@ -197,7 +237,7 @@ export function figmaReview({ design, actual }: Pair) {
       path = path.slice(0, i);
     }
     for (const shape of surfaces) {
-      if (!surrounds(shape, label)) continue;
+      if (!surrounds(shape, label, true)) continue;
       for (const parent of parents) {
         if (
           !surrounds(parent, dom) ||
@@ -223,20 +263,89 @@ export function figmaReview({ design, actual }: Pair) {
     if (targets.size !== 1 || inverse.get(target)?.size !== 1) continue;
     mapped.set(target, shape);
   }
+  const free = surfaces.filter((b) => !matches.has(b));
+  const available = Array.from(nodes.values()).filter((b) => !inverse.has(b));
+
+  const controls = actual.boxes.filter(
+    (b) =>
+      b.role === "按钮" &&
+      !inverse.has(b) &&
+      visible(actual, { ...b, carousel: false }),
+  );
+  const decorations = [
+    insets(mapped, free, available, words),
+    arrows(free, words, controls),
+    tokenRows(mapped, free, available),
+  ].flatMap((group) => [...group]);
+  for (const [target, shape] of decorations) {
+    const p = center(design, shape),
+      q = center(actual, target);
+    if (
+      decorations.some(([other, b]) => (target === other) !== (shape === b)) ||
+      Math.abs(p.y - q.y) > 0.06 ||
+      Math.abs(p.x - q.x) > 0.2
+    )
+      continue;
+    mapped.set(target, shape);
+  }
+  function responsive(
+    d: Box,
+    a: Box,
+    title: string,
+    keys: readonly ("width" | "height")[],
+  ) {
+    const details = compare(d, a, keys).details.filter(
+      (i) => Math.abs(Number(i.expected) - Number(i.actual)) >= 8,
+    );
+    if (!details.length) return;
+    const advice = "两侧视口宽度不同，请核对响应式布局，无需直接套用固定尺寸。";
+    findings.push({
+      id: "responsive:" + d.key,
+      confidence: "low_confidence",
+      title,
+      advice,
+      left: center(design, d),
+      right: center(actual, a),
+      bounds: { design: d, actual: a },
+      details: details.map((i) => ({ ...i, advice })),
+    });
+  }
   const ownText = new Map<Box, Issue[]>();
-  for (const { label, dom, repeated } of pairs) {
+  for (const { label, dom, repeated, copy } of pairs) {
     if (repeated && !mapped.has(dom)) continue;
-    const result = compare(label, dom, typography);
-    if (result.checked) coverage.text++;
-    if (label.fontSize != null && dom.fontSize != null) coverage.fonts++;
+    if (copy && !label.members && !mapped.has(dom)) continue;
+    const result = compare(
+      label,
+      dom,
+      copy ? ["text", ...typography] : typography,
+    );
+    if (result.checked) coverage.text += label.members ?? 1;
+    if (label.fontSize != null && dom.fontSize != null)
+      coverage.fonts += label.members ?? 1;
     if (mapped.has(dom)) ownText.set(dom, result.details);
     else add(label, dom, result.details);
   }
   for (const [target, shape] of mapped) {
-    const label = labelsByShape.get(shape)!;
+    const label = labelsByShape.get(shape);
     // Only compare dimensions of compact controls at the same viewport
     // width. A responsive card, a text frame or a column is not a fixed box.
     const sameWidth = Math.abs(design.width - actual.width) < 1;
+    if (
+      !sameWidth &&
+      shape.width >= design.width * 0.65 &&
+      shape.height >= 200
+    ) {
+      const image = preview(
+        shape,
+        target,
+        design.boxes,
+        Array.from(nodes.values()),
+      );
+      if (image) {
+        responsive(shape, target, "展示区高度 · 跨宽度复核", ["height"]);
+        responsive(image.d, image.a, "插图尺寸 · 跨宽度复核", size);
+      }
+    }
     const button = target.role === "按钮" || target.role === "链接";
     const measureSize =
       sameWidth &&
@@ -252,10 +361,10 @@ export function figmaReview({ design, actual }: Pair) {
     if (shape.radius != null && target.radius != null) coverage.figma.radii++;
     // Only combine a label and its fill if they point to the same DOM
     // element. A child span may have a different selector or text style.
-    add({ ...shape, text: label.text }, target, [
+    add({ ...shape, text: label?.text }, target, [
       ...result.details,
       ...(ownText.get(target) ?? []),
     ]);
   }
-  return { coverage, findings };
+  return { coverage, findings, mapped };
 }

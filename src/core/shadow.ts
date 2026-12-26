@@ -32,3 +32,17 @@ export function shadowValue(raw: unknown) {
     (color.length === 9 && color.endsWith("ff") ? color.slice(0, 7) : color)
   );
 }
+
+// Chromium serializes RGBA alpha through decimal CSS. Treat a one-step
+// round trip in the 8-bit alpha channel as unchanged, never blur geometry.
+export function sameShadow(a: string, b: string) {
+  const key = (s: string) => s.replace(/(#[0-9a-f]{6})$/i, "$1ff");
+  const l = key(a),
+    r = key(b);
+  return (
+    /^.+ #[a-f0-9]{8}$/i.test(l) &&
+    /^.+ #[a-f0-9]{8}$/i.test(r) &&
+    l.slice(0, -2) === r.slice(0, -2) &&
+    Math.abs(parseInt(l.slice(-2), 16) - parseInt(r.slice(-2), 16)) <= 1
+  );
+}

@@ -325,6 +325,40 @@ function snapshotBoxes(before, after) {
       : { ...box, selector: end.selector };
   });
 }
+// Runs in the isolated world. A scroll can start a delayed reveal on an
+// ancestor of the measured nodes. Do not pause or seek page animations.
+export async function waitForEntrance() {
+  const pending = [];
+  for (const animation of document.getAnimations?.() ?? []) {
+    const effect = animation.effect;
+    const target = effect?.target;
+    if (
+      !target?.getBoundingClientRect ||
+      animation.playState !== "running" ||
+      !Number.isFinite(effect.getComputedTiming?.().endTime)
+    )
+      continue;
+    const r = target.getBoundingClientRect();
+    if (
+      r.bottom <= 0 ||
+      r.right <= 0 ||
+      r.top >= innerHeight ||
+      r.left >= innerWidth
+    )
+      continue;
+    pending.push(animation.finished);
+  }
+  if (!pending.length) return;
+  let timer;
+  await Promise.race([
+    Promise.allSettled(pending),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, 1200);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 export async function snapshot(tab, stitching = false) {
   if (!/^https?:\/\//.test(tab.url))
     throw Error("仅支持获授权的 HTTP 或 HTTPS 测试页面");
@@ -338,6 +372,11 @@ export async function snapshot(tab, stitching = false) {
     if (!frame.result) throw Error("页面不可读，请恢复缩放并保持前台");
     return { id: frame.documentId, ...frame.result };
   };
+  if (stitching)
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: waitForEntrance,
+    });
   const before = await read();
   const uri = await chrome.tabs.captureVisibleTab(tab.windowId, {
     format: "png",

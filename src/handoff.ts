@@ -84,8 +84,13 @@ function formatSection(
           .rows.filter((v) => v.changed)
           .map((row) => {
             const v = displayRow(row, lang);
-            const d = line(v.design);
-            const a = line(v.actual);
+            // Brackets shown by textDiff are review highlights, not replacement copy.
+            const copy =
+              row.label === "文案"
+                ? f.details.find((i) => i.property === "text" && i.status === 3)
+                : undefined;
+            const d = line(copy?.expected ?? v.design);
+            const a = line(copy?.actual ?? v.actual);
             return en
               ? `${line(v.label)} ${d} → ${a} (set to ${d})`
               : `${line(v.label)} ${d} → ${a}（改为 ${d}）`;

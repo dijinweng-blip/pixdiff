@@ -93,6 +93,7 @@ export function digest(
     if (m?.layer && m.actual && !m.panel)
       key = JSON.stringify([m.layer.key, m.actual]);
     else if (
+      !f.id?.startsWith("responsive:") &&
       !f.affectedRows &&
       actual.boxes.length &&
       f.details.length &&

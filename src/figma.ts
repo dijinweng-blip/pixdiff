@@ -68,6 +68,12 @@ export function selectedFrame(parts: TextPart[]) {
     layers.push({
       key: a.id,
       kind: m[1] === "text" ? "text" : "container",
+      ...(m[1] === "rectangle" &&
+      /插画|预览|插图|illustration|preview/i.test(a.name ?? "") &&
+      w >= 180 &&
+      h >= 120
+        ? { role: "插图" }
+        : {}),
       x,
       y,
       width: w,
@@ -202,7 +208,10 @@ export function figmaLayers(layers: Box[], parts: TextPart[]) {
   const shapes: Box[] = [];
   for (const b of layers) {
     const tokens = classes.get(b.key);
-    if (!tokens || b.kind !== "container") continue;
+    if (b.kind !== "container") continue;
+    if (!tokens && text.length && b.role === "插图")
+      shapes.push({ ...b, kind: "image" });
+    if (!tokens) continue;
     const paint = paintStyle(tokens, b);
     if (Object.values(paint).some((v) => v != null))
       shapes.push({ ...b, ...paint });

@@ -26,6 +26,15 @@ export function displayRow(row: Row, lang: Language) {
 export function displayFinding(f: Finding, lang: Language) {
   if (lang !== "en") return { title: f.title, advice: findingAdvice(f) };
   const t = translator(lang);
+  if (f.id?.startsWith("responsive:"))
+    return {
+      title:
+        f.bounds?.design.kind === "image"
+          ? "Illustration size · Check responsive layout"
+          : "Section height · Check responsive layout",
+      advice:
+        "Viewport widths differ. Check responsive rules before setting fixed dimensions.",
+    };
   const box = f.bounds?.actual;
   const text = box?.text || f.bounds?.design.text;
   const target = text
