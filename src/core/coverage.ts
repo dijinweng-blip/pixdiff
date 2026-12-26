@@ -23,6 +23,7 @@ export type Coverage = {
   text: number;
   visuals: number;
   visualTotal?: number;
+  figma?: { radii: number; available: number };
   summary?: CoverageSummary;
   items?: CoverageItem[];
   warning?: string;
@@ -54,6 +55,22 @@ export function coverageLabel(
     ...new Set(counts.flatMap((c) => (c.warning ? [c.warning] : []))),
   ];
   const checkedVisuals = sum("visuals");
+  if (counts.every((c) => c.figma)) {
+    const radii = counts.reduce((n, c) => n + c.figma!.radii, 0);
+    const available = counts.reduce((n, c) => n + c.figma!.available, 0);
+    const en = lang === "en";
+    return [
+      (en ? "Checked · Text " : "已核对 · 文字 ") +
+        sum("text") +
+        "/" +
+        sum("total"),
+      (en ? "Controls " : "控件 ") + checkedVisuals,
+      ...(available
+        ? [(en ? "Radius " : "圆角 ") + radii + "/" + available]
+        : []),
+      ...notes.map((n) => message(n, lang)),
+    ].join(" · ");
+  }
   if (lang === "en")
     return [
       "Checked",

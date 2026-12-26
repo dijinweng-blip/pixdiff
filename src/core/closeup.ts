@@ -364,6 +364,7 @@ export function comparison(
   if (
     rows.length &&
     actual.boxes.length &&
+    !("sourceKind" in design && design.sourceKind === "figma") &&
     f.details.some((d) => d.property === "width")
   ) {
     for (const m of domInsets(design, actual, f)) {

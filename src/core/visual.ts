@@ -60,6 +60,7 @@ export const labels: Record<string, string> = {
   letterSpacing: "字距",
   text: "文案",
   radius: "圆角",
+  shadow: "阴影",
   color: "文字颜色",
   background: "背景色",
   borderWidth: "边框宽度",

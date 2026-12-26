@@ -134,8 +134,8 @@ function formatSection(
   )
     meta.push(
       en
-        ? "- Different viewport widths. Check responsive rules before changing text styles."
-        : "- 设计与实测宽度不同，请先确认响应式规则，再修改文字样式。",
+        ? "- Different viewport widths. Check responsive rules before changing styles."
+        : "- 设计与实测宽度不同，请先确认响应式规则，再修改样式。",
     );
   const pageUrl = url || p.actual.url;
   if (pageUrl) meta.push((en ? "- Page: " : "- 实测页面：") + line(pageUrl));

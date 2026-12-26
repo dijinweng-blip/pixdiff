@@ -37,7 +37,7 @@ export async function examine(
     design.sourceKind === "figma" && design.boxes.length
       ? figmaReview(pair)
       : undefined;
-  const local = figma?.coverage.text
+  const local = figma && (figma.coverage.text || figma.coverage.visuals)
     ? figma
     : structured
       ? await auditLocal(pair, signal).catch((error) => {
@@ -57,7 +57,7 @@ export async function examine(
       : await imageReview(pair, signal, design.sourceKind === "figma");
   if (design.sourceKind === "figma" && local !== figma)
     local.coverage.warning =
-      "未匹配到可核实的 Figma 文字样式，仅对比重叠区域的像素";
+      "未匹配到可核实的 Figma 样式，仅对比重叠区域的像素";
   record.issues = local.findings;
   record.coverage = local.coverage;
   if (config)

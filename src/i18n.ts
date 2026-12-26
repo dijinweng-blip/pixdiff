@@ -29,10 +29,10 @@ const english: Record<string, string> = {
   仅图片: "Image only",
   "请在 Figma 中只选中一个画板或图层，再重试。":
     "Select exactly one frame or layer in Figma and retry.",
-  "Figma 仅核对唯一同文图层的明确文字样式，预览为缩略图":
-    "Figma checks explicit text styles on unique text matches only. Preview is a thumbnail.",
-  "未匹配到可核实的 Figma 文字样式，仅对比重叠区域的像素":
-    "No verifiable Figma text style matches. Pixel check in overlapping areas only.",
+  "Figma 仅核对可靠匹配的文字和控件样式，预览为缩略图":
+    "Figma checks reliably matched text and control styles only. Preview is a thumbnail.",
+  "未匹配到可核实的 Figma 样式，仅对比重叠区域的像素":
+    "No verifiable Figma style matches. Pixel check in overlapping areas only.",
   "Figma 选区": "Figma selection",
   语言: "Language",
   跟随浏览器: "Browser default",
@@ -183,6 +183,7 @@ const english: Record<string, string> = {
   字距: "Letter spacing",
   文案: "Text",
   圆角: "Border radius",
+  阴影: "Box shadow",
   文字颜色: "Text color",
   背景色: "Background color",
   边框宽度: "Border width",

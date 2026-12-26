@@ -1,3 +1,4 @@
+import { shadowValue } from "./core/shadow";
 import type { Box } from "./core/evidence";
 
 type TextPart = { text?: string };
@@ -47,7 +48,9 @@ export function selectedFrame(parts: TextPart[]) {
   const layers: Box[] = [];
   // Desktop MCP reports every layer in the same coordinate system,
   // including children of a nested selection. Subtract the root only once.
-  for (const m of xml.matchAll(/<text\s[^>]+>/g)) {
+  for (const m of xml.matchAll(
+    /<(text|rounded-rectangle|rectangle|frame|component|instance|group)\s[^<>]+>/g,
+  )) {
     const a = attributes(m[0]);
     const x = Number(a.x) - Number(root.x ?? 0),
       y = Number(a.y) - Number(root.y ?? 0),
@@ -62,7 +65,14 @@ export function selectedFrame(parts: TextPart[]) {
       ![x, y, w, h].every((n) => Math.abs(n) < 100000)
     )
       continue;
-    layers.push({ key: a.id, kind: "text", x, y, width: w, height: h });
+    layers.push({
+      key: a.id,
+      kind: m[1] === "text" ? "text" : "container",
+      x,
+      y,
+      width: w,
+      height: h,
+    });
     if (layers.length >= 10000) break;
   }
   return {
@@ -80,13 +90,15 @@ export function textLayers(layers: Box[], parts: TextPart[]): Box[] {
   const values = new Map<string, Partial<Box> | null>();
   for (const { text } of parts) {
     if (!text || text.length > 4_000_000) continue;
-    for (const m of text.matchAll(/<p\s[^>]*>([^<>{}]{1,4096})<\/p>/g)) {
+    for (const m of text.matchAll(/<p\s[^<>]*>([^<>{}]{1,4096})<\/p>/g)) {
       const attrs = attributes(m[0].split(">", 1)[0]);
       const id = attrs["data-node-id"],
         content = decode(m[1]).trim();
       if (!id || !content || !attrs.className) continue;
       const style: Partial<Box> = { text: content };
       for (const token of attrs.className.split(/\s+/)) {
+        const weight = fontWeight(token);
+        if (weight) style.fontWeight = weight;
         const px = /^(text|leading|tracking)-\[(-?\d+(?:\.\d+)?)px\]$/.exec(
           token,
         );
@@ -110,7 +122,90 @@ export function textLayers(layers: Box[], parts: TextPart[]): Box[] {
     }
   }
   return layers.flatMap((b) => {
-    const style = values.get(b.key);
+    const style = b.kind === "text" ? values.get(b.key) : undefined;
     return style ? [{ ...b, ...style }] : [];
   });
+}
+
+// Only explicit weight utilities or the style suffix of a Figma font name.
+function fontWeight(token: string) {
+  const named = /^font-(?:\['[^']+:([\w-]+)'\]|([a-z]+))$/i.exec(token);
+  const numeric = /^font-\[([1-9]00)\]$/.exec(token);
+  if (numeric) return Number(numeric[1]);
+  if (!named) return;
+  const weights: Record<string, number> = {
+    thin: 100,
+    extralight: 200,
+    light: 300,
+    normal: 400,
+    regular: 400,
+    medium: 500,
+    semibold: 600,
+    demibold: 600,
+    bold: 700,
+    extrabold: 800,
+    black: 900,
+  };
+  const key = (named[1] || named[2]).replace(/[_-]/g, "").toLowerCase();
+  return Object.hasOwn(weights, key) ? weights[key] : undefined;
+}
+
+function paintStyle(tokens: string[], box: Box) {
+  const style: Partial<Box> = {};
+  for (const token of tokens) {
+    const radius = /^rounded-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
+    if (radius && Number(radius[1]) < 100000) style.radius = Number(radius[1]);
+    if (token === "rounded-full")
+      style.radius = Math.min(box.width, box.height) / 2;
+    if (token === "rounded-none") style.radius = 0;
+    const paint =
+      /^(bg|border)-(?:\[(#[a-f\d]{6}(?:ff)?)\]|(white|black))$/i.exec(token);
+    if (paint)
+      style[paint[1] === "bg" ? "background" : "borderColor"] =
+        paint[2]?.slice(0, 7).toLowerCase() ??
+        (paint[3] === "white" ? "#ffffff" : "#000000");
+    const stroke = /^border(?:-(?:\[(\d+(?:\.\d+)?)px\]|(0|2|4|8)))?$/.exec(
+      token,
+    );
+    if (stroke) style.borderWidth = Number(stroke[1] ?? stroke[2] ?? 1);
+    const shadow = /^shadow-\[([^\]]+)\]$/.exec(token);
+    if (shadow) style.shadow = shadowValue(shadow[1].replaceAll("_", " "));
+    if (token === "shadow-none") style.shadow = "none";
+  }
+  if (tokens.some((t) => /^rounded-(?:t|r|b|l|s|e)/.test(t)))
+    delete style.radius;
+  if (
+    tokens.some((t) =>
+      /^border-(?:dashed|dotted|double|[trblxyse](?:-|$))/.test(t),
+    )
+  ) {
+    delete style.borderWidth;
+    delete style.borderColor;
+  }
+  return style;
+}
+
+export function figmaLayers(layers: Box[], parts: TextPart[]) {
+  const text = textLayers(layers, parts);
+  const classes = new Map<string, string[] | null>();
+  for (const { text: source } of parts) {
+    if (!source || source.length > 4_000_000) continue;
+    for (const m of source.matchAll(
+      /<(?:div|button|a|section|article|span)\s[^<>]+>/g,
+    )) {
+      const attrs = attributes(m[0]),
+        id = attrs["data-node-id"];
+      if (!id || !attrs.className) continue;
+      classes.set(id, classes.has(id) ? null : attrs.className.split(/\s+/));
+    }
+  }
+  const shapes: Box[] = [];
+  for (const b of layers) {
+    const tokens = classes.get(b.key);
+    if (!tokens || b.kind !== "container") continue;
+    const paint = paintStyle(tokens, b);
+    if (Object.values(paint).some((v) => v != null))
+      shapes.push({ ...b, ...paint });
+  }
+  return [...text, ...shapes];
 }

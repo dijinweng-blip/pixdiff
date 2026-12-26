@@ -1,3 +1,4 @@
+import { shadowValue } from "./shadow";
 import {
   desktopPair,
   layoutPlan,
@@ -41,6 +42,7 @@ export type Box = Record<"x" | "y" | "width" | "height", number> &
     key: string;
     kind?: "text" | "container" | "image" | "icon";
     text?: string;
+    shadow?: string;
     textOmitted?: boolean;
     carousel?: boolean;
     members?: number;
@@ -167,6 +169,8 @@ export function parseCapture(input: unknown): Capture {
       clean.role = b.role;
     if (typeof b.parent === "string" && /^@dom-\d+$/.test(b.parent))
       clean.parent = b.parent;
+    const shadow = shadowValue(b.shadow);
+    if (shadow) clean.shadow = shadow;
     if (numeric(b.fontWeight) && b.fontWeight > 0 && b.fontWeight <= 1000)
       clean.fontWeight = b.fontWeight;
     for (const p of [

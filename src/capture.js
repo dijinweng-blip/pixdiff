@@ -127,6 +127,9 @@ function measure() {
     if (role) item.role = role;
     keys.set(el, key);
     if (keys.has(el.parentElement)) item.parent = keys.get(el.parentElement);
+    if (css.boxShadow) item.shadow = css.boxShadow;
+    if (css.borderRadius === "50%" && Math.abs(width - height) < 0.5)
+      item.radius = Math.min(width, height) / 2;
     if (css.borderRadius.endsWith("px") && !css.borderRadius.includes(" "))
       item.radius = parseFloat(css.borderRadius);
     if (
@@ -294,6 +297,7 @@ function snapshotBoxes(before, after) {
     "textOmitted",
     "kind",
     "radius",
+    "shadow",
     "insetLeft",
     "insetRight",
     "align",

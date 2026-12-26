@@ -1,4 +1,4 @@
-import { selectedFrame, textLayers } from "./figma";
+import { selectedFrame, figmaLayers } from "./figma";
 import type { Board } from "./core/session";
 import { listScript, properties } from "./scripts";
 type Part = { type: string; text?: string; mimeType?: string; data?: string };
@@ -239,7 +239,7 @@ export async function figmaSelection(
     meta: frame && {
       width: frame.width,
       height: frame.height,
-      boxes: textLayers(frame.layers, context),
+      boxes: figmaLayers(frame.layers, context),
     },
   };
 }
